@@ -1,6 +1,6 @@
 ---
 name: evidence-first
-description: Load this skill FIRST, before any tool call, when the task gives a Slack link, a ticket or a document, or when the result goes to other people: a Slack message or draft, a reply, a tag or mention, an email, a status update, meeting notes, a decision page or artifact, a plan, a review, or any date, deadline, count, retention period or "can we ship" answer. It gates context collection, cited evidence for every number and decision, and a search of the given sources before asking or tagging anyone.
+description: "Load this skill FIRST, before any tool call, when the task gives a Slack link, a ticket or a document, or when the result goes to other people: a Slack message or draft, a reply, a tag or mention, an email, a status update, meeting notes, a decision page or artifact, a plan, a review, or any date, deadline, count, retention period or \"can we ship\" answer. It gates context collection, cited evidence for every number and decision, and a search of the given sources before asking or tagging anyone."
 ---
 
 # /evidence-first
