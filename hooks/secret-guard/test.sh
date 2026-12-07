@@ -149,12 +149,14 @@ printf 'hello\n' > "$work/scan-clean"
 check 'scan exits 1 on a finding' 1 "$(rc=0; "$SCAN" "$work/scan-hit" >/dev/null || rc=$?; echo $rc)"
 check 'scan prints one finding per line' 'AWS access key ID (lines 1)' "$("$SCAN" "$work/scan-hit" || true)"
 check 'scan exits 0 on a clean file' 0 "$(rc=0; "$SCAN" "$work/scan-clean" >/dev/null || rc=$?; echo $rc)"
-for excluded in e2e/leak test/leak tests/leak app/e2e/leak src/test/leak leak.test.ts leak.test.go.txt; do
+for excluded in e2e/leak test/leak tests/leak app/e2e/leak src/test/leak leak.test.ts leak.test.go.txt \
+  pkg/testdata/leak src/__tests__/leak leak.spec.ts leak_test.go; do
   mkdir -p "$work/excluded/$(dirname "$excluded")"
   printf 'aws_key=AKIA''IOSFODNN7EXAMPLE\n' > "$work/excluded/$excluded"
   check "scan skips $excluded" 0 "$(rc=0; "$SCAN" "$work/excluded/$excluded" >/dev/null || rc=$?; echo $rc)"
 done
-for scanned in e2e-leak testing/leak latest/leak test.leak leak.tested; do
+for scanned in e2e-leak testing/leak latest/leak test.leak leak.tested \
+  testdatas/leak __tests/leak leak.spec leak_test.go.txt leak_test.py; do
   mkdir -p "$work/scanned/$(dirname "$scanned")"
   printf 'aws_key=AKIA''IOSFODNN7EXAMPLE\n' > "$work/scanned/$scanned"
   check "scan checks $scanned" 1 "$(rc=0; "$SCAN" "$work/scanned/$scanned" >/dev/null || rc=$?; echo $rc)"

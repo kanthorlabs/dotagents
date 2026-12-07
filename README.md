@@ -81,7 +81,8 @@ The prefixes are case-sensitive. Each match is checked separately; a fixture doe
 Env assignments with a name that starts with `E2E_`, `TEST_` or `DEBUG_` are permitted.
 The permitted forms are `NAME=value`, `export NAME=value`, and the YAML forms `NAME: value` and `- NAME=value`.
 The scanner ignores the value of such an assignment. The env prefixes are case-sensitive.
-The scanner skips a file in an `e2e`, `test` or `tests` directory, and a file with a name that matches `*.test.*`.
+The scanner skips a file in an `e2e`, `test`, `tests`, `testdata` or `__tests__` directory.
+The scanner skips a file with a name that matches `*.test.*`, `*.spec.*` or `*_test.go`.
 The OpenCode and Pi hooks do not scan shell output. The hooks do not scan `Grep` tool output or web content.
 If `jq` is missing or the input is invalid, the Claude hook allows the read.
 The Claude hook blocks the read when the scanner fails. The Claude `Bash` hook redacts the output when the scanner fails.
