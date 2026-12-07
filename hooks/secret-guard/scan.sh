@@ -3,6 +3,8 @@ set -uo pipefail
 
 file_path="${1:-}"
 [ -n "$file_path" ] && [ -f "$file_path" ] && [ -r "$file_path" ] || exit 0
+case "/$file_path" in */e2e/*|*/test/*|*/tests/*) exit 0 ;; esac
+case "${file_path##*/}" in *.test.*) exit 0 ;; esac
 
 masked="$(mktemp)" || exit 2
 trap 'rm -f "$masked"' EXIT

@@ -149,6 +149,17 @@ printf 'hello\n' > "$work/scan-clean"
 check 'scan exits 1 on a finding' 1 "$(rc=0; "$SCAN" "$work/scan-hit" >/dev/null || rc=$?; echo $rc)"
 check 'scan prints one finding per line' 'AWS access key ID (lines 1)' "$("$SCAN" "$work/scan-hit" || true)"
 check 'scan exits 0 on a clean file' 0 "$(rc=0; "$SCAN" "$work/scan-clean" >/dev/null || rc=$?; echo $rc)"
+for excluded in e2e/leak test/leak tests/leak app/e2e/leak src/test/leak leak.test.ts leak.test.go.txt; do
+  mkdir -p "$work/excluded/$(dirname "$excluded")"
+  printf 'aws_key=AKIA''IOSFODNN7EXAMPLE\n' > "$work/excluded/$excluded"
+  check "scan skips $excluded" 0 "$(rc=0; "$SCAN" "$work/excluded/$excluded" >/dev/null || rc=$?; echo $rc)"
+done
+for scanned in e2e-leak testing/leak latest/leak test.leak leak.tested; do
+  mkdir -p "$work/scanned/$(dirname "$scanned")"
+  printf 'aws_key=AKIA''IOSFODNN7EXAMPLE\n' > "$work/scanned/$scanned"
+  check "scan checks $scanned" 1 "$(rc=0; "$SCAN" "$work/scanned/$scanned" >/dev/null || rc=$?; echo $rc)"
+done
+check 'scan skips a relative test path' 0 "$(cd "$work/excluded" && rc=0 && { "$SCAN" test/leak >/dev/null || rc=$?; } && echo $rc)"
 check 'scan exits 0 without an argument' 0 "$(rc=0; "$SCAN" >/dev/null || rc=$?; echo $rc)"
 
 [ "$failures" -eq 0 ] || { printf '%s failure(s)\n' "$failures"; exit 1; }
