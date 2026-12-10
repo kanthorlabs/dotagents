@@ -122,7 +122,9 @@ result, not the debate.
 
 - **Raise one open item per message.** Say that the next item follows after
   the answer. Never batch two rulings into one question. One question that
-  hides two decisions counts as two rulings.
+  hides two decisions counts as two rulings. A request for a credential, a
+  permission or a write approval is not a ruling. The ask section of
+  `evidence-first` collects those requests.
 - **Record a ruling before you raise the next item.** Write it to the decision
   register or the handoff file of the project. Quote the ruling back in one
   line when the project holds no such file.

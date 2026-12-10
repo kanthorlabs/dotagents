@@ -136,7 +136,9 @@ Leave the date to the person.
 list every gap that needs a credential, a permission, a write approval,
 or a decision. Write one ask section at the end of your response. Each
 item: "Need [X] to unblock [condition N]." Ask nowhere else in the
-response.
+response. When the `explain` skill is loaded, a decision follows its rule:
+one ruling per message. The ask section then holds only the credentials,
+permissions and write approvals.
 
 **Search the sources first.** Before you ask or tag a person, search the whole
 thread, the linked tickets and the linked reports for the answer. Search by
