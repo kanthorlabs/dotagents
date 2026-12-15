@@ -42,7 +42,7 @@ account=$(jq -r '.oauthAccount.emailAddress // empty' "${CLAUDE_CONFIG_DIR:-$HOM
 
 # --- context used % ---
 ctx_used=$(echo "$input" | jq -r '.context_window.used_percentage // empty')
-ctx_size=$(echo "$input" | jq -r '.context_window.context_window_size // empty')
+ctx_tokens=$(echo "$input" | jq -r '.context_window.current_usage // empty | (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0)')
 
 # --- rate limits ---
 five_h=$(echo "$input"  | jq -r '.rate_limits.five_hour.used_percentage  // empty')
@@ -82,9 +82,9 @@ fi
 if [ -n "$ctx_used" ]; then
   ctx_int=$(printf '%.0f' "$ctx_used")
   ctx_seg="ctx: ${ctx_int}%"
-  if [ -n "$ctx_size" ]; then
-    ctx_size_label=$(awk -v n="$ctx_size" 'BEGIN { if (n >= 1000000) printf "%gM", n / 1000000; else if (n >= 1000) printf "%gk", n / 1000; else printf "%d", n }')
-    ctx_seg="${ctx_seg} (${ctx_size_label})"
+  if [ -n "$ctx_tokens" ]; then
+    ctx_tokens_label=$(awk -v n="$ctx_tokens" 'BEGIN { if (n >= 1000000) printf "%.1fM", n / 1000000; else if (n >= 1000) printf "%.0fk", n / 1000; else printf "%d", n }')
+    ctx_seg="${ctx_seg} (${ctx_tokens_label})"
   fi
   out="${out}${SEP}${C_CTX}${ctx_seg}${RESET}"
 fi
