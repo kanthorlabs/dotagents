@@ -138,7 +138,7 @@ Idempotent — safe to run repeatedly. It:
 - symlinks `skills/*` into `~/.claude/skills/` and `~/.agents/skills/` (OpenCode scans both trees, so one skill serves both hosts)
 - symlinks the plugin command into `~/.claude/commands/pi.md` for the exact `/pi` alias
 - symlinks `.claude/statusline-command.sh` into `~/.claude/`
-- symlinks the pi audio and secret guard extensions into `~/.pi/agent/extensions/`
+- symlinks the pi audio, secret guard and statusline extensions into `~/.pi/agent/extensions/`
 - deep-merges `.claude/config/settings.json` into `~/.claude/settings.json` (statusline, sound hooks, default mode, plugin marketplace, notifications, permission skips, cleanup period, ...). Repo values win on conflict, `permissions.allow` entries are unioned, and the previous file is backed up to `settings.json.bak`.
 - deep-merges `.claude/config/claude.json` into `~/.claude.json` (Claude Code's global config — IDE auto-install and other keys that do not live in `settings.json`). Repo values win on conflict, and the previous file is backed up to `.claude.json.bak`.
 - registers `.claude/plugins` as a marketplace and installs every plugin it declares via the `claude` CLI (skipped if the CLI is missing — Claude Code then auto-installs from the merged settings on next launch)

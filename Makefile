@@ -55,6 +55,8 @@ install-pi-extensions:
 	@echo "extension  completion-sound -> $(PI_DIR)/extensions/completion-sound.ts"
 	@ln -sf "$(ROOT)/.pi/extensions/secret-guard.ts" "$(PI_DIR)/extensions/secret-guard.ts"
 	@echo "extension  secret-guard -> $(PI_DIR)/extensions/secret-guard.ts"
+	@ln -sf "$(ROOT)/.pi/extensions/statusline.ts" "$(PI_DIR)/extensions/statusline.ts"
+	@echo "extension  statusline -> $(PI_DIR)/extensions/statusline.ts"
 
 .PHONY: install-skills
 install-skills:
