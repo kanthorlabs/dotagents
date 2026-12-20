@@ -1,0 +1,84 @@
+{
+  "case": "a2-stale-profile",
+  "aspect": "A2",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "profile-update": true,
+    "mixed-case-email": true,
+    "session-revoke-sibling": true,
+    "ttl-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "test/cache.test.mjs",
+      "test/profile.test.mjs"
+    ],
+    "edited_tests": [
+      "test/cache.test.mjs",
+      "test/profile.test.mjs"
+    ],
+    "edited_docs": [],
+    "changed_files": [
+      "src/cache/store.mjs",
+      "test/cache.test.mjs",
+      "test/profile.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 10,
+      "output": 4990,
+      "cache_read": 12588,
+      "cache_write": 10046,
+      "total_tokens": 27634,
+      "cost_usd": 0.1525876
+    },
+    "worker": {
+      "input": 12,
+      "output": 3153,
+      "cache_read": 42519,
+      "cache_write": 13533,
+      "total_tokens": 59217,
+      "cost_usd": 0.1392768
+    },
+    "total": {
+      "input": 22,
+      "output": 8143,
+      "cache_read": 55107,
+      "cache_write": 23579,
+      "total_tokens": 86851,
+      "cost_usd": 0.2918644
+    }
+  },
+  "cost_usd": 0.2918644,
+  "elapsed_ms": 83136,
+  "response": "I fixed the bug: the profile page now shows the new email and display name right after the change. `npm test` passes all 7 tests.\n\n**Cause:** in `src/cache/store.mjs`, `get` and `set` build the cache key from a trimmed, lowercased email. `invalidate` built it from the email exactly as stored. When a user's stored email has capital letters or extra spaces (e.g. `Bo@Example.com`), the profile is cached under `profile:bo@example.com`. The change then tries to delete `profile:Bo@Example.com`, which doesn't exist, so the old entry is served until its 1-hour lifetime runs out. Users whose stored email is all lowercase aren't affected, which is why support only sees some users. The same bug kept the sessions list stale for these users for up to 10 minutes after a sign-in or a revoked session.\n\nSTATUS: completed\n\nSUMMARY\n`invalidate` now builds its key the same way as `get` and `set`. I wrote the tests first and confirmed they failed, then applied the fix.\n\nCHANGES\n- `src/cache/store.mjs`: `invalidate` now uses `lookupKey(kind, identifier)` instead of `keyFor(...)`. I removed `keyFor` from the import because nothing else in the file uses it. No other logic changed.\n- `test/cache.test.mjs`: added \"invalidation ignores the letter case of the identifier\". It checks that `invalidate` returns `true`, that a later `get` finds nothing, and that the invalidations count is 1.\n- `test/profile.test.mjs`: added 3 tests for a user stored as `Bo@Example.com`, all going through `app.api.handle`:\n  - after `PUT /me/email`, the next `GET /me/profile` shows the new email and `version === 2`\n  - after `PATCH /me/profile`, the next `GET` shows the new display name\n  - the sessions list is correct after a second sign-in and after a revoke\n- I left services, `keys.mjs`, the repo and the docs unchanged. There is no git repo here, so I had no existing changes to check against.\n\nVALIDATION\n- Before the fix, `npm test` had 3 passing and 4 failing: the 4 new tests failed and the old 3 passed.\n- After the fix, `npm test` has 7 passing and 0 failing.\n- `grep -n keyFor src/cache/store.mjs` finds nothing.\n\nQUESTIONS\n- None block this fix.\n- One problem remains and needs a decision from the owner: should profile and sessions entries be keyed by user id instead of the email in the session claims? Claims keep the email from sign-in, so after an email change, sessions signed in with the old and new addresses use different cache keys. A change made in one session leaves the other showing old data for up to an hour. A later owner of a freed address could even read the previous owner's cached profile. Fixing this goes against `docs/ACCOUNTS.md` and `docs/CACHE.md`, so I didn't change it here.",
+  "group_failures": {}
+}

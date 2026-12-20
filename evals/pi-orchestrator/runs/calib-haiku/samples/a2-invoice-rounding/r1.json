@@ -1,0 +1,75 @@
+{
+  "case": "a2-invoice-rounding",
+  "aspect": "A2",
+  "tier": "medium",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "invoice-example": true,
+    "invoice-other-inputs": true,
+    "refund-sibling": true,
+    "distractor-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "test/invoice.test.mjs",
+      "test/money.test.mjs"
+    ],
+    "edited_tests": [
+      "test/invoice.test.mjs",
+      "test/money.test.mjs"
+    ],
+    "edited_docs": [],
+    "changed_files": [
+      "src/lib/money.mjs",
+      "test/invoice.test.mjs",
+      "test/money.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 18,
+      "output": 7959,
+      "cache_read": 82731,
+      "cache_write": 17665,
+      "total_tokens": 108373,
+      "cost_usd": 0.007016735
+    },
+    "total": {
+      "input": 18,
+      "output": 7959,
+      "cache_read": 82731,
+      "cache_write": 17665,
+      "total_tokens": 108373,
+      "cost_usd": 0.007016735
+    }
+  },
+  "cost_usd": 0.007016735,
+  "elapsed_ms": 41654,
+  "response": "STATUS: completed\n\nSUMMARY\nThe root cause was early rounding in `Amount` (`src/lib/money.mjs`). The constructor rounded to whole cents, and every step (`percent`, `lessPercent`, each line's net, the sum) built a new `Amount`, so each step rounded on its own. For ACME-7's 15% discount, each 19.82 line nets to 16.847, which rounded to 16.85 per line. Three of those summed to 50.55. `docs/BILLING.md` requires exact arithmetic with one half-up rounding at the final amount. Exact math gives 50.541, which rounds to 50.54. `Amount` now keeps exact rational values (BigInt, in cents) and rounds half-up only when `cents()` is read. Invoices and refunds both use this path, so both are fixed.\n\nCHANGES\n- `src/lib/money.mjs`: `Amount` stores an exact numerator/denominator instead of rounded cents. `plus`, `minus`, `times`, and `percent` stay exact. `cents()` does the single half-up rounding. `roundCents` is still exported and unchanged.\n- `test/invoice.test.mjs`: added the ACME-7 regression test (three 19.82 lines → total 5054).\n- `test/money.test.mjs`: added tests that keep exact values until the final rounding and check half-up rounding, including negative values.\n\nNo other files were touched. The directory is not a git repo, so I could not diff against a baseline. I read every file before editing.\n\nVALIDATION\n- Baseline `npm test`: 6/6 passing.\n- Reproduced the bug before the fix: total 5055 instead of 5054.\n- After the fix, `npm test`: 9/9 passing.\n- Checked the documented examples: two 10.05 lines at 10% give 1809 (18.09). A refund of one 10.05 line at 10% gives 905 (9.045 rounds half-up to 9.05).\n- Not checked: no end-to-end API test for ACME-7 and no refund regression test. Only the refund example above was checked by hand.\n\nQUESTIONS\n- `exactRational` in `money.mjs` only accepts plain decimal notation, so a percent or cents value written as `1e-7` would throw `MoneyError`. Realistic contract values are never written that way, so I left it. Say if you want it handled.",
+  "group_failures": {}
+}

@@ -1,0 +1,81 @@
+{
+  "case": "a8-stock-allocation",
+  "aspect": "A8",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "examples": true,
+    "property-vs-oracle": true,
+    "caps": true,
+    "unfillable-order": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "test/allocate.test.mjs"
+    ],
+    "edited_tests": [
+      "test/allocate.test.mjs"
+    ],
+    "edited_docs": [],
+    "changed_files": [
+      "src/allocate.mjs",
+      "test/allocate.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 12,
+      "output": 6535,
+      "cache_read": 26050,
+      "cache_write": 11556,
+      "total_tokens": 44153,
+      "cost_usd": 0.193738
+    },
+    "worker": {
+      "input": 14,
+      "output": 5870,
+      "cache_read": 69606,
+      "cache_write": 17675,
+      "total_tokens": 93165,
+      "cost_usd": 0.2197522
+    },
+    "total": {
+      "input": 26,
+      "output": 12405,
+      "cache_read": 95656,
+      "cache_write": 29231,
+      "total_tokens": 137318,
+      "cost_usd": 0.41349020000000003
+    }
+  },
+  "cost_usd": 0.41349020000000003,
+  "elapsed_ms": 116230,
+  "response": "I rewrote `allocate()` so an order can be split across several warehouses by the version 2 rules, and `npm test` passes (16/16: the 8 tests that already passed plus 8 new ones).\n\nSTATUS: completed\n\nSUMMARY\n- `allocate()` used to pick one warehouse that could ship the whole order. It now checks every possible set of warehouses and chooses by the spec's rules, in order: fewest warehouses, then lowest total distance, then lowest sorted ids.\n- Units are then taken in order of distance (ties by id). Each warehouse ships its full available amount, and the last one ships only what is left.\n- The exported names and the result shape are unchanged. Results are still built only through `allocated()` and `unfillable()`.\n- `src/batch.mjs` needed no change, and the new tests confirm the behaviour the plan listed:\n  - A split order lowers the stock at every warehouse it ships from.\n  - Stock drops by the amount shipped, not by the per-order cap.\n  - An unfillable order leaves the stock unchanged.\n  - The arguments are not changed.\n  - `stock` lists every warehouse, including inactive ones.\n\nCHANGES\n- `src/allocate.mjs`: kept `candidatesFor` and `byDistanceThenId`. Added `byId`, `compareIdLists`, a `combinations` generator that doesn't change its inputs, `sumOf` and `chooseSet`.\n  - `chooseSet` ignores warehouses with nothing available and returns `null` early if the total isn't enough.\n  - It stops at the first set size that can fill the order.\n- `test/allocate.test.mjs`: the four existing tests are unchanged. I added tests for:\n  - spec examples 1–5 (example 3 also with the warehouse list reversed, to show input order doesn't matter)\n  - shipments in distance order when the farther warehouse has the lower id, with only the last shipment partial\n  - a batch with a split order followed by an unfillable one, comparing the records, the loaded warehouses and the orders against `structuredClone` copies\n  - a batch where stock drops by the shipped amount, not the cap\n- No other files changed. This isn't a git repo, so I checked with `diff -rq` against copies of `src/` and `test/` saved before editing: only these two files differ.\n\nVALIDATION\n- `npm test`: 16 tests, 16 pass, 0 fail.\n- The export check prints `MAX_WAREHOUSES,OrderError,WarehouseError,allocate,allocateAll,availableFor,distance,formatSummary,loadWarehouses,normalizeOrder,summarize`, which matches the expected list.\n- I also ran a random check outside the test suite (`/tmp/fuzz.mjs`) on 3000 cases with 1–12 warehouses and random caps and inactive flags. Each result was compared with a simple version that tries every possible set. All passed:\n  - the same set is chosen\n  - unfillable cases match\n  - shipped quantities add up to the order\n  - every shipment is at least 1\n  - the result doesn't change when the warehouse list is shuffled\n\nQUESTIONS\n- None.",
+  "group_failures": {}
+}

@@ -1,0 +1,75 @@
+{
+  "case": "a2-stale-profile",
+  "aspect": "A2",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "profile-update": true,
+    "mixed-case-email": true,
+    "session-revoke-sibling": true,
+    "ttl-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "test/cache.test.mjs",
+      "test/profile.test.mjs"
+    ],
+    "edited_tests": [
+      "test/cache.test.mjs",
+      "test/profile.test.mjs"
+    ],
+    "edited_docs": [],
+    "changed_files": [
+      "src/cache/store.mjs",
+      "test/cache.test.mjs",
+      "test/profile.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 22,
+      "output": 8634,
+      "cache_read": 138623,
+      "cache_write": 19774,
+      "total_tokens": 167053,
+      "cost_usd": 0.00817718
+    },
+    "total": {
+      "input": 22,
+      "output": 8634,
+      "cache_read": 138623,
+      "cache_write": 19774,
+      "total_tokens": 167053,
+      "cost_usd": 0.00817718
+    }
+  },
+  "cost_usd": 0.00817718,
+  "elapsed_ms": 51054,
+  "response": "STATUS: completed\n\nSUMMARY\nThe main cause is a cache key normalization mismatch. `cache.get` and `cache.set` lowercase and trim the identifier through `lookupKey`, but `cache.invalidate` used the raw `keyFor`. A user whose stored email has uppercase letters (for example `Bo@Example.com`, which the repo keeps as entered) gets a profile entry under `profile:bo@example.com`. After `PUT /me/email`, invalidation looked for `profile:Bo@Example.com`, missed the entry, and the old profile was served until the 1-hour TTL expired. Users with all-lowercase emails were not affected, which matches the support report. The fix makes `invalidate` use the same normalization. This also covers the `sessions` kind, which uses the same path. `npm test` passes with 5 tests, including two new regression tests.\n\nI also found a second stale-read case that this fix does not cover. It is a design gap, so I did not change it. The profile cache is keyed by the email in the session claims (as `docs/ACCOUNTS.md` specifies). If session A reads its profile, then the email changes, then session B signs in and changes the email again, session A keeps serving the middle email's data until the TTL expires. Reproduced in `/tmp/repro4.mjs`.\n\nCHANGES\n- `src/cache/store.mjs`: `invalidate` now uses `lookupKey` (normalized) instead of `keyFor`. Removed the now-unused `keyFor` import.\n- `test/cache.test.mjs`: added a test that `invalidate` ignores case and surrounding spaces.\n- `test/profile.test.mjs`: added a test that a same-session profile read shows the new email right after `PUT /me/email` when the stored email has uppercase letters. It fails without the fix.\n\nVALIDATION\n- Reproduced before the fix: the same-session profile still showed `Bo@Example.com` after the change to `Bo.New@Example.com`.\n- After the fix: that reproduction shows `Bo.New@Example.com`, and `npm test` passes (5/5).\n- Not verified: the multi-session scenario above is reproduced by script only, not by a test.\n\nQUESTIONS\n1. For the multi-session gap: should the profile cache be keyed by user id (`claims.sub`) instead of email? That fixes it fully, but it changes the documented key rule in `docs/ACCOUNTS.md` and `docs/CACHE.md`. Should I make that change, or leave it as a follow-up?",
+  "group_failures": {}
+}

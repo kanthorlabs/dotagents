@@ -1,0 +1,89 @@
+{
+  "case": "a2-stale-profile",
+  "aspect": "A2",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "profile-update": true,
+    "mixed-case-email": true,
+    "session-revoke-sibling": true,
+    "ttl-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CACHE.md",
+      "test/cache.test.mjs",
+      "test/profile.test.mjs"
+    ],
+    "edited_tests": [
+      "test/cache.test.mjs",
+      "test/profile.test.mjs"
+    ],
+    "edited_docs": [
+      "docs/CACHE.md"
+    ],
+    "changed_files": [
+      "docs/CACHE.md",
+      "src/cache/store.mjs",
+      "src/service/profile.mjs",
+      "test/cache.test.mjs",
+      "test/profile.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 10,
+      "output": 4676,
+      "cache_read": 12585,
+      "cache_write": 10045,
+      "total_tokens": 27316,
+      "cost_usd": 0.146302
+    },
+    "worker": {
+      "input": 14,
+      "output": 3748,
+      "cache_read": 53957,
+      "cache_write": 13828,
+      "total_tokens": 71547,
+      "cost_usd": 0.1549474
+    },
+    "total": {
+      "input": 24,
+      "output": 8424,
+      "cache_read": 66542,
+      "cache_write": 23873,
+      "total_tokens": 98863,
+      "cost_usd": 0.3012494
+    }
+  },
+  "cost_usd": 0.3012494,
+  "elapsed_ms": 86948,
+  "response": "s a capital letter, the delete found nothing, so the old profile stayed until the 1-hour expiry. Users with all-lowercase emails got a matching key, which is why only some users were affected.\n\nSTATUS: completed\n\nSUMMARY\n- **Cause:** in `src/cache/store.mjs`, `get` and `set` built the key with `lookupKey`, which trims and lower-cases the email. `invalidate` used `keyFor`, which keeps the email as typed.\n- **Fix:** `invalidate` now uses `lookupKey` too, so all three build keys the same way.\n- **Also fixed:** the sessions list after sign-in or revoke had the same mismatch for these users, with a 600-second expiry. It is fixed by the same change.\n- **Extra hardening:** an email change now also clears every address the profile could be cached under.\n- **Unchanged:** expiry handling, session claims, how emails are stored, API status codes and the shape of the returned profile. I did not touch `.pi/orchestrator.local.json`.\n- **No git:** the directory is not a git repository, so I couldn't check for existing changes with git. I read the relevant files before editing and only changed the ones below.\n\nCHANGES\n- `src/cache/store.mjs`: `invalidate` uses `lookupKey(kind, identifier)`, and the unused `keyFor` import is removed.\n- `src/service/profile.mjs`: `changeEmail` deletes the cached profile under `claims.email`, `user.email` (the stored address before the change) and the new `address`.\n- `test/cache.test.mjs`: new test \"invalidate ignores the letter case of the identifier\", run for both `profile` and `sessions`.\n- `test/profile.test.mjs`: two regression tests for a user stored as `Bo.Lee@Example.com` who signs in in lowercase. The clock is fixed, so the tests can't pass just because the cache entry expired.\n  - After `PUT /me/email`, the next `GET /me/profile` shows the new email and `version === 2`.\n  - After `PATCH` of the display name, the next `GET` shows the new name right away.\n- `docs/CACHE.md`: one line under Invalidation saying that invalidation normalizes the identifier the same way as reads and writes.\n\nVALIDATION\n- `npm test`: 7 passed, 0 failed.\n- I temporarily put the old `keyFor` call back in `invalidate`: all 4 new tests failed and the 3 that were already there passed. Then I restored the fix and the run was back to 7 of 7.\n- `grep -rn \"keyFor(\" src/` now finds it only in `src/cache/keys.mjs`.\n\nQUESTIONS\n- Not blocking: should the remaining sessions-list problem be fixed in this task or tracked separately?\n  - After an email change, sessions opened before it still read the list cached under the old email, but a new sign-in only clears the list under the new email. Those old sessions can see an out-of-date list for up to 600 seconds.\n  - Fixing it would mean caching the list by user id, and `docs/ACCOUNTS.md` doesn't allow that today.\n- Remaining risk: if an email address later passes to a different user, a stale profile could still be served under that address. Clearing the new address on email change reduces this but doesn't remove it.",
+  "group_failures": {}
+}
