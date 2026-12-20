@@ -46,7 +46,7 @@ More skills coming.
 
 | Plugin | Description |
 |--------|-------------|
-| `pi-orchestrator` | Lets Claude orchestrate persistent Pi coding workers through MCP. |
+| `pi-orchestrator` | Lets Claude orchestrate a Pi supervisor model and a Pi worker model through MCP. |
 
 Use `/pi <task>` for explicit delegation. Pi must be installed and authenticated.
 

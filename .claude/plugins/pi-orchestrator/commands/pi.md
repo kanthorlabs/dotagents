@@ -54,7 +54,11 @@ The bridge classifies the task as `hard` when any condition applies:
 
 The bridge classifies every remaining task as `other`.
 
-The bridge routes `hard` to `gpt-6-astra` with `high` effort. It routes `other` to `gpt-6.1-sol` with `medium` effort.
+For a `hard` task, a read-only supervisor model writes a plan before the worker model starts. An `other` task goes directly to the worker model.
+
+The bridge loads the model and effort of each role from `<cwd>/.pi/orchestrator.local.json`, then `~/.pi/agent/orchestrator.json`, then the built-in default.
+
+If the worker reports `blocked` or `failed`, the bridge asks the supervisor for guidance. The worker applies the guidance in the same session. The bridge repeats this up to `escalation.max_rounds` times.
 
 File count alone does not determine hardness. Use cognitive complexity, uncertainty, impact, and verification requirements.
 
@@ -65,12 +69,12 @@ File count alone does not determine hardness. Use cognitive complexity, uncertai
 3. Build evidence-backed metrics and the inspection record.
 4. Call `mcp__plugin_pi-orchestrator_pi__delegate` with the packet, directory, metrics, and inspection record.
 5. Confirm that the returned `routing` preserves the evidence and matches the approved rules.
-6. Read Pi's `outcome`, response, tool summary, interaction requests, and extension errors.
+6. Read Pi's `outcome`, `role`, `plan`, `escalations`, `usage`, response, tool summary, interaction requests, and extension errors.
 7. Inspect the resulting diff and run independent validation.
 8. If defects remain, call `follow_up` with exact findings and verify again.
-9. If Pi reports `blocked`, answer through `follow_up` when the available context resolves the blocker.
+9. If Pi reports `blocked`, answer through `follow_up` when the available context resolves the blocker. Use `role: "supervisor"` for a blocked plan, then `follow_up` the worker to start it.
 10. Close the Pi task only after verification finishes.
 
 Claude Code owns task scope, metric evidence, scores, acceptance criteria, review, and the final report. Pi owns implementation and initial validation.
 
-Report the inspection record, metric evidence, scores, selected route, Pi outcome, and Claude Code verification evidence separately.
+Report the inspection record, metric evidence, scores, classification, role models, escalation rounds, usage, Pi outcome, and Claude Code verification evidence separately.
