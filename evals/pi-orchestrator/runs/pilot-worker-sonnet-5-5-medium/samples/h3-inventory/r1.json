@@ -1,0 +1,55 @@
+{
+  "case": "h3-inventory",
+  "tier": "hard",
+  "outcome": "completed",
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 8,
+      "output": 6843,
+      "cache_read": 9331,
+      "cache_write": 4099,
+      "total_tokens": 20281,
+      "cost_usd": 0.15925319999999998
+    },
+    "worker": {
+      "input": 8,
+      "output": 3029,
+      "cache_read": 17129,
+      "cache_write": 9298,
+      "total_tokens": 29464,
+      "cost_usd": 0.055263900000000005
+    },
+    "total": {
+      "input": 16,
+      "output": 9872,
+      "cache_read": 26460,
+      "cache_write": 13397,
+      "total_tokens": 49745,
+      "cost_usd": 0.2145171
+    }
+  },
+  "cost_usd": 0.2145171,
+  "elapsed_ms": 86511,
+  "hidden": {
+    "passed": true,
+    "tests": 5,
+    "failed": 0
+  },
+  "response": "STATUS: completed\n\nSUMMARY\nI fixed all three defects. `npm test` passes with 5 tests.\n1. **Negative stock:** `reserve` read the stock, checked it, then decremented, and overlapping calls all read the same old value. I added a private per-SKU lock around the check and the decrement.\n2. **Old tags:** `DEFAULT_OPTIONS` was one array shared by every call, and `push` changed it (or the caller's array). Each result now gets a new array: a copy of the given tags plus `reserved:<sku>`.\n3. **Totals one cent low:** line totals were float multiplications that were never rounded. They are now computed with BigInt decimal arithmetic and rounded half-up to cents. `orderTotal` adds integer cents, so `1.005` gives `$1.01`.\n\nCHANGES\n- `src/reservations.mjs`:\n  - rewritten, with the new `InsufficientStockError` export and the lock\n  - an invalid `quantity` rejects with `RangeError` before any stock access\n  - a failed reservation leaves the stock unchanged\n- `src/money.mjs`: new private decimal parsing and rounding. `lineTotal`, `orderTotal` and `formatMoney` keep their names, and the `formatMoney` format is unchanged.\n- `test/money.test.mjs`: new rounding tests.\n- `test/reservations.test.mjs`: added concurrency, `RangeError` and tag-isolation tests.\n- `src/inventory.mjs`: not changed.\n\nVALIDATION\n`npm test` on Node v24.15.0: 5 of 5 tests pass.\n\nQUESTIONS\n- `RangeError` is delivered as a rejection, because `reserve` is `async`. A test that calls `assert.throws` without awaiting would fail. Should it throw synchronously instead?\n- Negative amounts round half away from zero. That was my assumption, since the rule only covers positive amounts.\n- The lock only covers calls that go through `reserve`. A direct call to `decrement` can still push stock below zero."
+}

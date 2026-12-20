@@ -11,6 +11,7 @@ Each eval measures the outcome of one skill, not its compliance with its own rul
 - `harness/discriminate.py`: flags the cells that a control run passes as often as the baseline.
 - `harness/claude_call.py`: a structured `claude -p` call for suite steps, for example a grader.
 - `<suite>/`: one suite per skill. `explain/` is the first suite.
+- `pi-orchestrator/`: a model-selection suite for the pi-orchestrator bridge. It has its own runner. Read its `README.md`.
 
 ## Suite contract
 

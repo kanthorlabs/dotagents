@@ -1,0 +1,55 @@
+{
+  "case": "h3-inventory",
+  "tier": "hard",
+  "outcome": "completed",
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "effort": "high"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 8,
+      "output": 7328,
+      "cache_read": 9438,
+      "cache_write": 4204,
+      "total_tokens": 20978,
+      "cost_usd": 0.16949960000000003
+    },
+    "worker": {
+      "input": 8,
+      "output": 3856,
+      "cache_read": 16856,
+      "cache_write": 9973,
+      "total_tokens": 30693,
+      "cost_usd": 0.0651941
+    },
+    "total": {
+      "input": 16,
+      "output": 11184,
+      "cache_read": 26294,
+      "cache_write": 14177,
+      "total_tokens": 51671,
+      "cost_usd": 0.23469370000000003
+    }
+  },
+  "cost_usd": 0.23469370000000003,
+  "elapsed_ms": 96645,
+  "hidden": {
+    "passed": true,
+    "tests": 5,
+    "failed": 0
+  },
+  "response": "STATUS: completed\n\nSUMMARY\nI fixed all three defects. `npm test` passes with 8 of 8 tests.\n1. **Negative stock:** `reserve` read the stock, compared it, then decremented, with an `await` at each step. Overlapping calls could all pass the check before any decrement ran. I added a per-SKU promise lock, so the read, check and decrement run as one step for each SKU.\n2. **Tag leak:** a module-level `DEFAULT_OPTIONS.tags` array was shared and mutated with `push`. Each result now gets a fresh array: a copy of the given tags plus `reserved:<sku>`. The caller's array is never changed.\n3. **One cent too low:** `lineTotal` multiplied floats and never rounded. Prices are now parsed from their decimal string (`String(1.005)` gives `\"1.005\"`) and multiplied as BigInt. Each line is rounded half-up to whole cents, and `orderTotal` sums integer cents.\n\nCHANGES\n- `src/reservations.mjs`:\n  - `InsufficientStockError` is exported.\n  - `reserve` throws `RangeError` for an invalid quantity before taking the lock or touching the store. Because `reserve` is async, this shows up as a rejected promise.\n  - A failed reservation never calls `decrement`.\n  - The lock is released in `finally`.\n- `src/money.mjs`: new private `parseDecimal` and `lineTotalCents`. `lineTotal`, `orderTotal` and `formatMoney` keep their names, and `formatMoney` is unchanged.\n- `src/inventory.mjs`: unchanged.\n- `test/reservations.test.mjs`: kept the existing test and added tests for overlapping calls, stock ending at 0, a failed reservation, invalid quantities and tags.\n- `test/money.test.mjs`: new file covering the rounding cases.\n\nVALIDATION\n- `npm test` passes.\n- The directory is not a git repo, so I couldn't run `git diff`. I didn't edit `inventory.mjs`.\n\nQUESTIONS\n- None. These choices could change:\n  - `RangeError` is an async rejection, not a synchronous throw.\n  - Negative amounts round half away from zero (−1.005 gives −1.01).\n  - A value computed by arithmetic, such as `0.1 + 0.2`, is not \"as written\", so it is rounded from its shortest string form."
+}

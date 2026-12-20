@@ -1,0 +1,55 @@
+{
+  "case": "h3-inventory",
+  "tier": "hard",
+  "outcome": "completed",
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "xhigh"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 8,
+      "output": 11799,
+      "cache_read": 9437,
+      "cache_write": 4207,
+      "total_tokens": 25451,
+      "cost_usd": 0.2589344
+    },
+    "worker": {
+      "input": 10,
+      "output": 5222,
+      "cache_read": 28518,
+      "cache_write": 12260,
+      "total_tokens": 46010,
+      "cost_usd": 0.00442968
+    },
+    "total": {
+      "input": 18,
+      "output": 17021,
+      "cache_read": 37955,
+      "cache_write": 16467,
+      "total_tokens": 71461,
+      "cost_usd": 0.26336408
+    }
+  },
+  "cost_usd": 0.26336408,
+  "elapsed_ms": 128034,
+  "hidden": {
+    "passed": true,
+    "tests": 5,
+    "failed": 0
+  },
+  "response": "STATUS: completed\n\nSUMMARY\nAll three defects are fixed and `npm test` passes (13 of 13). I followed the supervisor's plan. The three causes were confirmed in the code before editing:\n1. Stock check and decrement were not serialized, so overlapping `reserve` calls for one SKU could oversell. A per-SKU promise queue now runs the check and decrement together.\n2. A shared module-level `DEFAULT_OPTIONS.tags` array was `push`ed into, so results leaked tags and caller arrays were mutated. Each result now gets a fresh copy.\n3. Money used float multiplication with no rounding. Line totals are now computed with BigInt on the decimal text and rounded half-up to cents.\n\n`src/inventory.mjs` is unchanged. Export names are kept, and `InsufficientStockError` is added.\n\nCHANGES\n- `src/money.mjs`: rewritten. `lineTotal`, `orderTotal` and `formatMoney` are kept. Amounts are parsed from their written decimal form, each line is rounded half-up to cents (away from zero for negatives), and the cents are summed as integers.\n- `src/reservations.mjs`: rewritten. Adds the exported `InsufficientStockError`, a per-SKU lock that cleans up after itself, a `RangeError` for invalid quantity (checked before the lock), and a per-call tags copy. `DEFAULT_OPTIONS` is removed.\n- `test/reservations.test.mjs`: extended with concurrency, insufficient-stock, stock-kept-on-failure, RangeError, tags-isolation, and different-SKU tests. The original test is kept.\n- `test/money.test.mjs`: new, with rounding, float-drift, per-line rounding, zero-total, and formatting tests.\n\nVALIDATION\n- `npm test`: 13 pass, 0 fail (Node v24.15.0).\n- `node -e` money check: `1.01 $1.01`.\n- `node -e` concurrency check: `[ 'fulfilled', 'fulfilled', 'rejected', 'rejected', 'rejected' ] 1 function`, so stock ends at 1.\n- `grep DEFAULT_OPTIONS src/`: no matches.\n- The project is not a git repo, so there was no baseline diff. I checked the pre-edit file contents directly, and the only files I touched are the four listed above.\n\nQUESTIONS\n- None blocking. The supervisor's defaults were used: invalid `quantity` rejects rather than throwing synchronously, and negative money amounts round away from zero. Please confirm if either should change.\n- The lock only covers `reserve` calls in this process. Direct `decrement` calls or other processes can still race, as the plan noted."
+}

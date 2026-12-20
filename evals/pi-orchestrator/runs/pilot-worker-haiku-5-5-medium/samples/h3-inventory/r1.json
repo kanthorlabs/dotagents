@@ -1,0 +1,55 @@
+{
+  "case": "h3-inventory",
+  "tier": "hard",
+  "outcome": "completed",
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 8,
+      "output": 6648,
+      "cache_read": 9438,
+      "cache_write": 4204,
+      "total_tokens": 20298,
+      "cost_usd": 0.1558996
+    },
+    "worker": {
+      "input": 12,
+      "output": 5830,
+      "cache_read": 42147,
+      "cache_write": 12357,
+      "total_tokens": 60346,
+      "cost_usd": 0.004882295
+    },
+    "total": {
+      "input": 20,
+      "output": 12478,
+      "cache_read": 51585,
+      "cache_write": 16561,
+      "total_tokens": 80644,
+      "cost_usd": 0.160781895
+    }
+  },
+  "cost_usd": 0.160781895,
+  "elapsed_ms": 91482,
+  "hidden": {
+    "passed": true,
+    "tests": 5,
+    "failed": 0
+  },
+  "response": "STATUS: completed\n\nSUMMARY\nAll three defects are fixed and `npm test` passes (11 of 11). I added tests for each defect and the required behavior. `src/inventory.mjs` is unchanged.\n\nThe three causes:\n1. **Negative stock:** `reserve` read the stock and decremented it in two separate awaits, so overlapping calls all passed the check. Calls for the same SKU now run one after another through a per-SKU queue.\n2. **Tags from earlier reservations:** `tags.push` mutated the shared `DEFAULT_OPTIONS.tags` array or the caller's array. `DEFAULT_OPTIONS` is gone, and each result gets a new array.\n3. **One cent low:** prices were summed as floats. Money now uses exact `BigInt` decimal arithmetic, rounds each line half-up to cents, and sums the cents before dividing by 100.\n\nCHANGES\n- `src/reservations.mjs`: rewritten. Exports `reserve` and the new `InsufficientStockError`. A bad quantity rejects with `RangeError`. A failed reservation rejects with `InsufficientStockError` and never calls `decrement`.\n- `src/money.mjs`: `lineTotal` and `orderTotal` use exact decimal math. `formatMoney` is unchanged.\n- `test/reservations.test.mjs`: added tests for overlap, failure leaving stock unchanged, invalid quantities, tag isolation, and caller tag copying.\n- `test/money.test.mjs`: new file covering `1.005`, `0.1 × 3`, float-drift sums, per-line rounding, empty orders, and `formatMoney`.\n\nVALIDATION\n- `npm test`: 11 pass, 0 fail.\n- `formatMoney(orderTotal([{unitPrice:1.005,quantity:1}]))` prints `$1.01`.\n- Three overlapping `reserve(\"A\", 2)` calls on stock 5 give `[ 'fulfilled', 'fulfilled', 'rejected' ]`, final stock `1`, and the rejection is an `InsufficientStockError`.\n- `grep` finds no `DEFAULT_OPTIONS` or `.push(` in `src/reservations.mjs`.\n- Extra checks: negative and tiny prices round half away from zero (`-1.005` gives `-1.01`, `0.0025` gives `0`), and `0.1 + 0.2` as a float input gives `0.3`. A `NaN` price throws `TypeError`.\n\nLimits, as the plan noted:\n- The lock only covers `reserve` calls in this process. Calling `decrement` directly skips it.\n- A price computed by float arithmetic keeps its float error. Strings such as `\"1.005\"` avoid this.\n- Totals above about 9e13 dollars may not display exactly. I saw this with `1e21`.\n\nQUESTIONS\n- None block the work. The plan's assumption stands: a bad `quantity` rejects the returned promise rather than throwing synchronously. Say if a hidden test needs `assert.throws` on a synchronous call."
+}

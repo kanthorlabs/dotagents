@@ -1,0 +1,55 @@
+{
+  "case": "h3-inventory",
+  "tier": "hard",
+  "outcome": "completed",
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 8,
+      "output": 6652,
+      "cache_read": 9331,
+      "cache_write": 4097,
+      "total_tokens": 20088,
+      "cost_usd": 0.15542319999999998
+    },
+    "worker": {
+      "input": 8,
+      "output": 3977,
+      "cache_read": 17000,
+      "cache_write": 10129,
+      "total_tokens": 31114,
+      "cost_usd": 0.13361699999999999
+    },
+    "total": {
+      "input": 16,
+      "output": 10629,
+      "cache_read": 26331,
+      "cache_write": 14226,
+      "total_tokens": 51202,
+      "cost_usd": 0.28904019999999997
+    }
+  },
+  "cost_usd": 0.28904019999999997,
+  "elapsed_ms": 97712,
+  "hidden": {
+    "passed": true,
+    "tests": 5,
+    "failed": 0
+  },
+  "response": "I fixed all three defects and `npm test` passes: 7 of 7 tests, the original one plus 6 new ones.\n\nSTATUS: completed\n\nSUMMARY\n- **Negative stock:** overlapping calls for one SKU all read the same old stock before any of them took stock away. `reserve` now handles one call per SKU at a time, so the stock check and the stock removal happen together. A failed reservation rejects with the new exported `InsufficientStockError` and leaves the stock unchanged. A bad `quantity` rejects with `RangeError` before the store is touched.\n- **Tags from earlier reservations:** all calls added to one shared default tags array, and passing tags changed the caller's array. That shared array is gone. Each result now gets a new array: a copy of the given tags plus `reserved:<sku>`.\n- **One cent too low:** `lineTotal` multiplied binary floats and never rounded, so `1.005` was treated as `1.00499…`. Money is now worked out in whole cents from the decimal value as written, rounded half-up per line. `orderTotal` adds up the cents. `formatMoney` is unchanged.\n\nTwo points to know:\n- Because `reserve` is async, a bad quantity arrives as a rejected promise, not a synchronous throw. `await` callers catch it the same way.\n- The one-at-a-time handling only works inside one process and only for calls that go through `reserve`. Several service instances, or code that calls `decrement` directly, would skip it. A real remote store would need a conditional decrement on the store side, and `src/inventory.mjs` was left unchanged.\n\nCHANGES\n- `src/money.mjs`: new private helpers `toDecimal` and `lineCents`; `lineTotal` and `orderTotal` now use them.\n- `src/reservations.mjs`: added `InsufficientStockError` and the per-SKU lock, removed the shared default tags array, and rewrote `reserve(sku, quantity, { tags } = {})`.\n- `test/reservations.test.mjs`: kept the original test and added tests for overlapping calls (equal and mixed quantities), stock after a failure, bad quantities, tag copies, and money rounding.\n- `src/inventory.mjs` was not edited. Export names are the same as before, plus `InsufficientStockError`.\n\nVALIDATION\n- `npm test`: 7 of 7 pass.\n- The money check prints `$1.01`.\n- The export check prints `function function`.\n- The folder is not a git repo, so I couldn't run `git diff --stat`. Only the three files above were written.\n\nQUESTIONS\n- None."
+}
