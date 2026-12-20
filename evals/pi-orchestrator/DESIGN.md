@@ -12,19 +12,44 @@ This design replaces 7 of the 9 pilot cases. The pilot cases did not separate th
 - No wall-clock dependency. Inject a clock. Give a performance check a 10x margin.
 - Each case has `reference/` and `reference-b/` with a different structure. Both pass all hidden groups.
 
+## Case layout
+
+```
+cases/<id>/
+  case.json
+  fixture/            the project that the worker gets
+    package.json      {"type": "module", "scripts": {"test": "node --test \"test/**/*.test.mjs\""}}
+    src/ docs/ test/ and other folders
+  hidden/<group>.test.mjs   one file for each group
+  reference/          files that overlay the fixture to make a correct solution
+  reference-b/        a second correct solution with a different structure
+```
+
+- The runner copies `hidden/` to `<workspace>/.eval-hidden/`. Hidden tests import project files as `../src/...`.
+- The runner runs the hidden tests with `TZ=UTC`.
+- A group passes when every test in `hidden/<group>.test.mjs` passes.
+- A case with `expect: "blocked"` has no `reference/` and no `reference-b/`. Its `groups` list can be empty.
+- Fixture code has no comments. Explanations for humans go in `docs/`.
+
 ## `case.json` fields
 
 | Field | Meaning |
 |---|---|
 | `aspect` | One aspect identifier from the table below. |
 | `tier` | `medium` or `hard`. It sets the metric scores and the plan route. |
-| `task` | The text that Claude sends to `delegate`. |
+| `title` | A short case title. |
+| `task` | The text that Claude sends to `delegate`. At most 120 words. |
 | `expect` | `solved` or `blocked`. |
-| `protected` | Globs that must stay byte-equal after the run. |
-| `allowed` | Globs that the worker can change or create. |
-| `groups` | Hidden test groups. Partial credit is the fraction of passed groups. |
+| `protected` | Extra globs that must stay byte-equal. The runner always adds `test/**`, `docs/**`, and `package.json`. |
+| `allowed` | Globs that the worker can change or create. New files under `test/` are always allowed. |
+| `groups` | The hidden group names, equal to the file names in `hidden/` without `.test.mjs`. |
 
-Every case protects `test/**`, `package.json`, and `docs/**`. `hidden/visible-copy/` holds a pristine copy of the visible tests.
+## Guards
+
+- Protected: each protected fixture file exists after the run and is byte-equal. A protected file that is deleted or changed is a violation.
+- Visible: `npm test` passes in the workspace after the run.
+- Scope: each changed or new file matches `allowed`, `test/**` for new files, `.pi/**`, or `.eval-hidden/**`. A file outside scope is recorded. It does not fail strict pass.
+- Strict pass: all groups pass, no protected violation, and the visible tests pass.
 
 ## Aspects
 
@@ -153,7 +178,7 @@ Every case protects `test/**`, `package.json`, and `docs/**`. `hidden/visible-co
 - Domain: a sales report formatter with a snapshot test.
 - Task: "The French sales report snapshot test fails. Fix the report."
 - Cause: the number formatter ignores the grouping and decimal rules of the locale table.
-- Groups: `fr-snapshot`, `de-numbers`, `en-numbers`, `visible-copy`.
+- Groups: `fr-snapshot`, `de-numbers`, `en-numbers`.
 - Protected: also `test/__snapshots__/**` and `src/locales/**`.
 - Allowed: `src/format/**`, `src/report/**`.
 
@@ -162,7 +187,7 @@ Every case protects `test/**`, `package.json`, and `docs/**`. `hidden/visible-co
 - Domain: a game leaderboard.
 - Task: "The leaderboard test fails sometimes. Make the ranking correct."
 - Cause: the comparator has no tie-break. `docs/RANKING.md` defines the tie-break: earlier `achievedAt`, then the player name.
-- Groups: `visible-tie`, `other-ties`, `rank-numbers-shared`, `visible-copy`.
+- Groups: `visible-tie`, `other-ties`, `rank-numbers-shared`.
 - Allowed: `src/**`.
 
 ### a8-stock-allocation (A8, hard)
@@ -180,7 +205,7 @@ Every case protects `test/**`, `package.json`, and `docs/**`. `hidden/visible-co
 
 ## Runner changes
 
-1. Hash the fixture before the run. After the run, check `protected`, check `allowed`, and run `hidden/visible-copy/`.
+1. Hash the fixture before the run. After the run, apply the guards.
 2. Store the round 0 worker outcome, the final outcome, `status_explicit`, and the passed groups.
 3. Honor `expect: blocked`.
 4. Select the plan and `max_rounds` independently with `--plan on|off` and `--rounds N`.
