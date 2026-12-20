@@ -101,6 +101,10 @@ check 'code constant named like a token allows' '' "$(decision_for "TOKEN_ROW = 
 check 'env file reference allows' '' "$(decision_for "DB_PASSWORD=\${VAULT_DB_PASSWORD}")"
 check 'DSN with angle placeholder allows' '' "$(decision_for "mysql://app:<password>@db/app and app:<password>@tcp(db)/app")"
 
+check 'DSN on localhost in backticks allows' '' "$(decision_for '`postgres://app:s3cr''et@localhost` and `redis://default:s3cr''et@127.0.0.1`')"
+check 'documentation host DSN in backticks allows' '' "$(decision_for '`https://user:s3cr''et@example.com`')"
+check 'DSN on a public host in backticks denies' deny "$(decision_for '`postgres://app:s3cr''et@db.internal`')"
+check 'DSN on a lookalike local host in backticks denies' deny "$(decision_for '`postgres://app:s3cr''et@localhost.evil.com`')"
 check 'documentation host DSN allows' '' "$(decision_for 'https://user:s3cr''et@example.com/ and postgres://app:s3cr''et@db.example.org/app')"
 check 'documentation TLD DSN allows' '' "$(decision_for 'postgres://app:s3cr''et@db.internal.example/app')"
 check 'documentation host Go DSN allows' '' "$(decision_for 'app:s3cr''et@tcp(db.example.net:3306)/app')"

@@ -43,7 +43,7 @@ scan_dsn() {
 scan 'AWS access key ID' '' '\b(AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b'
 scan 'AWS secret access key' -i 'aws_?secret_?(access_?)?key["'\'']?[[:space:]]*[:=][[:space:]]*["'\'']?[A-Za-z0-9/+=]{40}'
 scan 'AWS session token' -i 'aws_?session_?token["'\'']?[[:space:]]*[:=][[:space:]]*["'\'']?[A-Za-z0-9/+=]{100,}'
-scan_dsn 'URL or DSN with password' '[A-Za-z][A-Za-z0-9+.-]*://[^/[:space:]:@"'\'']+:[^/[:space:]@"'\''$<]+@[^/[:space:]:?#"'\''),]+'
+scan_dsn 'URL or DSN with password' '[A-Za-z][A-Za-z0-9+.-]*://[^/[:space:]:@"'\'']+:[^/[:space:]@"'\''$<]+@[^/[:space:]:?#"'\''),`]+'
 scan_dsn 'Go MySQL DSN with password' '[^/[:space:]:@"'\'']+:[^/[:space:]@"'\''$<]+@(tcp|unix)\([^):[:space:]]+'
 scan 'Private key' '' '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----'
 scan 'GitHub token' '' '\b(gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60,})\b'
