@@ -220,7 +220,7 @@ test("exposes the orchestration tools through MCP", async (context) => {
 
   const initialized = await client.initialize();
   assert.equal(initialized.serverInfo.name, "pi-orchestrator");
-  assert.equal(initialized.serverInfo.version, "0.4.0");
+  assert.equal(initialized.serverInfo.version, "0.4.1");
   assert.equal(initialized.protocolVersion, "2025-03-26");
 
   const listed = await client.request("tools/list", {});

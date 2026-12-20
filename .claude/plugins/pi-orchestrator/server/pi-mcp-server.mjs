@@ -5,7 +5,7 @@ import { StringDecoder } from "node:string_decoder";
 import { loadConfig } from "./config.mjs";
 import { classifyMetrics } from "./routing.mjs";
 
-const SERVER_VERSION = "0.4.0";
+const SERVER_VERSION = "0.4.1";
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 const MAX_RECORD_BYTES = 10 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 50 * 1024;
