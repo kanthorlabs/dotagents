@@ -55,10 +55,11 @@ Use `/pi <task>` for explicit delegation. Pi must be installed and authenticated
 `hooks/secret-guard/` holds a secret scanner that all agents share:
 
 - `scan.sh <file>` prints one finding per line and exits 1 on a match. It does not depend on an agent.
+- `scan.sh <file> --lines` prints each flagged line number and its category, separated by a tab.
 - `claude.sh` adapts `scan.sh` to the Claude Code hook protocol for `Read`.
 - `claude-bash.sh` adapts `scan.sh` to the Claude Code hook protocol for `Bash` output.
 - `opencode.js` denies sensitive OpenCode 2 `read` resources through a permission hook.
-- `pi.ts` blocks sensitive Pi `read` calls through the `tool_call` event, without approval.
+- `pi.ts` blocks Pi `read` calls of a file with a private key through the `tool_call` event, without approval. It redacts the flagged lines of every other tool result through the `tool_result` event.
 
 To support another agent, add an adapter next to `claude.sh` that calls `scan.sh`.
 
@@ -81,9 +82,19 @@ The prefixes are case-sensitive. Each match is checked separately; a fixture doe
 Env assignments with a name that starts with `E2E_`, `TEST_` or `DEBUG_` are permitted.
 The permitted forms are `NAME=value`, `export NAME=value`, and the YAML forms `NAME: value` and `- NAME=value`.
 The scanner ignores the value of such an assignment. The env prefixes are case-sensitive.
+Documentation values are permitted. Each match is checked separately:
+
+- A URL or DSN with the host `example.com`, `example.net`, `example.org`, a subdomain of these, or a host under `.example`.
+- A URL or DSN with the password `pass`, `password`, `secret`, `token`, or only `*`.
+- A secret literal or env value that starts with `your-` or `your_`, or ends with `-here` or `_here`.
+- A secret literal or env value that contains `xxx`, `***`, `…` or `...`.
+- The secret literal or env value `mypassword`, `changeme`, `placeholder` or `redacted`.
+- An identifier value with the segment `password`, `passwd`, `secret`, `token` or `key`, for example `url_password`.
+- An upper-case variable name value without digits, for example `ANTHROPIC_API_KEY`.
+
 The scanner skips a file in an `e2e`, `test`, `tests`, `testdata` or `__tests__` directory.
 The scanner skips a file with a name that matches `*.test.*`, `*.spec.*` or `*_test.go`.
-The OpenCode and Pi hooks do not scan shell output. The hooks do not scan `Grep` tool output or web content.
+The OpenCode hook does not scan shell output. The Claude and OpenCode hooks do not scan `Grep` tool output or web content.
 If `jq` is missing or the input is invalid, the Claude hook allows the read.
 The Claude hook blocks the read when the scanner fails. The Claude `Bash` hook redacts the output when the scanner fails.
 Pi blocks reads when the scanner reports an error or exceeds its timeout, in all modes.
@@ -97,7 +108,11 @@ Restart the OpenCode 2 service after installation to load the plugin.
 
 `.pi/extensions/secret-guard.ts` loads `hooks/secret-guard/pi.ts`.
 The hook scans the full file before each `read`, even when the call requests only selected lines.
-Sensitive reads fail in interactive, RPC, JSON, and print modes. The hook never requests approval.
+A read of a file with a private key fails in interactive, RPC, JSON, and print modes. The hook never requests approval.
+A private key spans many lines, and a page of a read can hold its body lines without a marker. Thus the hook blocks the read.
+For another finding, the read continues, and the hook replaces each flagged line of the result with `[secret-guard: line redacted, <category>]`.
+The hook applies the same redaction to the result of every other tool, for example `bash` and `grep`.
+If the scan of a result fails, the hook replaces the result with an error.
 
 `.pi/extensions/completion-sound.ts` reuses the Claude audio files through `afplay` on macOS and `mpg123` on Linux:
 

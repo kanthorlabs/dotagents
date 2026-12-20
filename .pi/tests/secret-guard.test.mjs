@@ -8,12 +8,21 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import secretGuard from "../extensions/secret-guard.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const secret = "AKIA" + "IOSFODNN7EXAMPLE";
+const secret = "-----BEGIN PRIVATE " + "KEY-----";
+const awsKey = "AKIA" + "IOSFODNN7EXAMPLE";
+const guideline = [
+  "# Guideline",
+  'The scanner redacts `{"password":"ordinary-value"}` and keeps the rest.',
+  "Connect with `postgres://user:password@host`.",
+  ""
+].join("\n");
 let directory;
 before(async () => {
   directory = await realpath(await mkdtemp(join(tmpdir(), "pi secret guard ")));
   await writeFile(join(directory, "safe"), "hello\n");
-  await writeFile(join(directory, "sensitive file"), `hello\nkey=${secret}\n`);
+  await writeFile(join(directory, "sensitive file"), `hello\n${secret}\n`);
+  await writeFile(join(directory, "aws file"), `hello\nkey=${awsKey}\n`);
+  await writeFile(join(directory, "guideline.md"), guideline);
   await symlink(join(directory, "sensitive file"), join(directory, "link"));
 });
 after(() => rm(directory, { recursive: true, force: true }));
@@ -41,8 +50,13 @@ function harness(factory = secretGuard) {
   };
   factory(pi);
   assert.equal(typeof handlers.get("tool_call"), "function");
+  assert.equal(typeof handlers.get("tool_result"), "function");
   return {
     calls, prompts, context, pi,
+    result: (output, toolName = "read", toolCallId = "test-read") => handlers.get("tool_result")({
+      type: "tool_result", toolName, toolCallId, input: {},
+      content: Array.isArray(output) ? output : [{ type: "text", text: output }], isError: false
+    }, context),
     emit: (path = "safe", input = {}, toolName = "read") => handlers.get("tool_call")({
       type: "tool_call", toolName, toolCallId: "test-read", input: { path, ...input }
     }, context)
@@ -65,7 +79,7 @@ test("blocks sensitive reads in every mode without approval or secret values", a
     h.context.hasUI = mode === "tui" || mode === "rpc";
     const result = await h.emit("sensitive file");
     assert.equal(result.block, true);
-    assert.match(result.reason, /AWS access key ID \(lines 2\)/);
+    assert.match(result.reason, /Private key \(lines 2\)/);
     assert.equal(result.reason.includes(secret), false);
     assert.equal(await h.emit(), undefined);
     assert.deepEqual(h.prompts, []);
@@ -103,8 +117,66 @@ test("resolves relative, absolute, home, at-prefixed, URL, Unicode-space, and sy
     const h = harness();
     const result = await h.emit(path);
     assert.equal(result.block, true, path);
-    assert.match(result.reason, /AWS access key ID/, path);
+    assert.match(result.reason, /Private key/, path);
   }
+});
+
+test("allows a read with a secret on one line and redacts that line of the result", async () => {
+  const h = harness();
+  assert.equal(await h.emit("aws file"), undefined);
+  const result = await h.result(`hello\nkey=${awsKey}\n`);
+  assert.equal(result.content[0].text, "hello\n[secret-guard: line redacted, AWS access key ID]\n");
+  assert.equal(JSON.stringify(result).includes(awsKey), false);
+  assert.equal(await h.result(`key=${awsKey}\n`), undefined);
+});
+
+test("reads a guideline and redacts only its example value", async () => {
+  const h = harness();
+  assert.equal(await h.emit("guideline.md"), undefined);
+  const result = await h.result(guideline);
+  assert.deepEqual(result.content[0].text.split("\n"), [
+    "# Guideline",
+    "[secret-guard: line redacted, Password or secret literal]",
+    "Connect with `postgres://user:password@host`.",
+    ""
+  ]);
+});
+
+test("does not scan the result of a clean read", async () => {
+  const h = harness();
+  assert.equal(await h.emit(), undefined);
+  assert.equal(await h.result("hello\n"), undefined);
+  assert.equal(h.calls.length, 1);
+});
+
+test("redacts the output of other tools and keeps a clean output", async () => {
+  const h = harness();
+  for (const name of ["bash", "grep"]) {
+    const result = await h.result(`clean\naws file:2:key=${awsKey}`, name, `test-${name}`);
+    assert.equal(result.content[0].text, "clean\n[secret-guard: line redacted, AWS access key ID]");
+    assert.equal(await h.result("clean", name, `test-${name}`), undefined);
+  }
+});
+
+test("keeps image blocks and redacts text blocks of one result", async () => {
+  const h = harness();
+  const image = { type: "image", data: "aGVsbG8=", mimeType: "image/png" };
+  const output = await h.result([image, { type: "text", text: `key=${awsKey}` }], "bash", "test-bash");
+  assert.deepEqual(output.content[0], image);
+  assert.equal(output.content[1].text, "[secret-guard: line redacted, AWS access key ID]");
+});
+
+test("replaces the output with an error when the output scan fails", async () => {
+  for (const failure of [{ code: 2 }, { code: 1 }, { code: 0, stderr: "scanner error" }, { code: 0, killed: true }]) {
+    const h = harness();
+    h.pi.exec = async () => ({ code: 0, stdout: "", stderr: "", killed: false, ...failure });
+    const result = await h.result(`key=${awsKey}`, "bash", "test-bash");
+    assert.equal(result.isError, true);
+    assert.equal(result.content[0].text, "secret-guard: output redacted because the scan failed.");
+  }
+  const h = harness();
+  h.context.signal = AbortSignal.abort();
+  assert.equal((await h.result("clean", "bash", "test-bash")).isError, true);
 });
 
 test("does not intercept other tools", async () => {
