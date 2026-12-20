@@ -11,6 +11,18 @@ const reportedModelSeparator = reportedModelSelector.indexOf("/");
 const selectedProvider = reportedModelSeparator === -1 ? "fake" : reportedModelSelector.slice(0, reportedModelSeparator);
 const selectedModel = reportedModelSeparator === -1 ? reportedModelSelector : reportedModelSelector.slice(reportedModelSeparator + 1);
 const selectedThinking = process.env.FAKE_PI_REPORTED_THINKING || (thinkingIndex === -1 ? "off" : process.argv[thinkingIndex + 1]);
+const toolsIndex = process.argv.lastIndexOf("--tools");
+const tools = toolsIndex === -1 ? null : process.argv[toolsIndex + 1];
+const role = tools === null ? "worker" : "supervisor";
+const proofName = role === "worker" ? "fake-pi-proof.json" : "fake-pi-supervisor-proof.json";
+const FAKE_USAGE = {
+  input: 100,
+  output: 40,
+  cacheRead: 10,
+  cacheWrite: 5,
+  totalTokens: 155,
+  cost: { input: 0.001, output: 0.002, cacheRead: 0.0001, cacheWrite: 0.0002, total: 0.0033 }
+};
 let buffer = "";
 let active = false;
 let activeTimer;
@@ -41,6 +53,7 @@ function assistantMessage(text, stopReason = "stop") {
     role: "assistant",
     content: [{ type: "text", text }],
     stopReason,
+    usage: FAKE_USAGE,
     timestamp: Date.now()
   };
 }
@@ -61,13 +74,17 @@ async function handlePrompt(command) {
   active = true;
   messages.push({ role: "user", content: command.message, timestamp: Date.now() });
   await writeFile(
-    join(process.cwd(), "fake-pi-proof.json"),
+    join(process.cwd(), proofName),
     JSON.stringify({
       pid: process.pid,
+      role,
       promptCount,
       message: command.message,
+      messages: messages.filter((message) => message.role === "user").map((message) => message.content),
       model: modelSelector,
-      effort: selectedThinking
+      effort: selectedThinking,
+      tools,
+      noMcp: process.argv.includes("--no-mcp")
     }, null, 2)
   );
   respond(command);
@@ -100,8 +117,21 @@ async function handlePrompt(command) {
     return;
   }
 
+  if (role === "supervisor") {
+    activeTimer = setTimeout(() => {
+      const status = command.message.includes("__supervisor_blocked__") ? "blocked" : "completed";
+      const text = `STATUS: ${status}\nPLAN\nFake supervisor answer ${promptCount}.\nGUIDANCE\nApply fake guidance ${promptCount}.\nQUESTIONS\nnone`;
+      finishPrompt(text).catch((error) => {
+        process.stderr.write(`${error.message}\n`);
+        process.exitCode = 1;
+      });
+    }, 25);
+    return;
+  }
+
   activeTimer = setTimeout(() => {
-    const status = command.message.includes("__blocked__") ? "blocked" : "completed";
+    const alwaysBlocked = messages.some((message) => message.role === "user" && message.content.includes("__always_blocked__"));
+    const status = command.message.includes("__blocked__") || alwaysBlocked ? "blocked" : "completed";
     const separators = `${String.fromCodePoint(0x2028)} and ${String.fromCodePoint(0x2029)}`;
     const text = `Fake Pi run ${promptCount} preserved Unicode ${separators}.\nSTATUS: ${status}\nSUMMARY\nFake task complete.\nCHANGES\nfake-pi-proof.json\nVALIDATION\npassed\nQUESTIONS\nnone`;
     finishPrompt(text).catch((error) => {

@@ -65,8 +65,36 @@ function startClient() {
   };
 }
 
-test("real Pi modifies and validates an isolated workspace", { skip: !enabled, timeout: 660_000 }, async () => {
-  const cwd = await mkdtemp(join(tmpdir(), "pi-orchestrator-live-"));
+const ZERO_METRICS = {
+  reasoning_depth: {
+    score: 0,
+    evidence: "The exact file write is entirely mechanical and direct."
+  },
+  system_span: {
+    score: 0,
+    evidence: "The requested change affects one local file only."
+  },
+  uncertainty: {
+    score: 0,
+    evidence: "The task specifies both operation and expected result clearly."
+  },
+  impact_risk: {
+    score: 0,
+    evidence: "The isolated temporary change is local and fully reversible."
+  },
+  verification_complexity: {
+    score: 0,
+    evidence: "One deterministic byte comparison verifies the complete result."
+  }
+};
+
+const SELF_CONTAINED = {
+  inspected_paths: [],
+  self_contained: true,
+  evidence: "The task fully specifies its isolated operation and expected result."
+};
+
+async function delegate(cwd, task, metrics) {
   const client = startClient();
   try {
     await client.request("initialize", {
@@ -76,46 +104,51 @@ test("real Pi modifies and validates an isolated workspace", { skip: !enabled, t
     });
     const result = await client.request("tools/call", {
       name: "delegate",
-      arguments: {
-        cwd,
-        task: "Create proof.txt with exactly pi-orchestrator-live-ok followed by one newline. Read it back and verify the exact content. Do not create other files.",
-        metrics: {
-          reasoning_depth: {
-            score: 0,
-            evidence: "The exact file write is entirely mechanical and direct."
-          },
-          system_span: {
-            score: 0,
-            evidence: "The requested change affects one local file only."
-          },
-          uncertainty: {
-            score: 0,
-            evidence: "The task specifies both operation and expected result clearly."
-          },
-          impact_risk: {
-            score: 0,
-            evidence: "The isolated temporary change is local and fully reversible."
-          },
-          verification_complexity: {
-            score: 0,
-            evidence: "One deterministic byte comparison verifies the complete result."
-          }
-        },
-        inspection: {
-          inspected_paths: [],
-          self_contained: true,
-          evidence: "The task fully specifies its isolated operation and expected result."
-        }
-      }
+      arguments: { cwd, task, metrics, inspection: SELF_CONTAINED }
     });
-    const payload = JSON.parse(result.content[0].text);
-    assert.equal(result.isError, false, JSON.stringify(payload));
-    assert.equal(payload.outcome, "completed", JSON.stringify(payload));
-    assert.equal(payload.routing.model, "gpt-6.1-sol");
-    assert.equal(payload.routing.effort, "medium");
-    assert.equal(await readFile(join(cwd, "proof.txt"), "utf8"), "pi-orchestrator-live-ok\n");
+    return { isError: result.isError, payload: JSON.parse(result.content[0].text) };
   } finally {
     await client.close();
+  }
+}
+
+test("real Pi worker modifies and validates an isolated workspace", { skip: !enabled, timeout: 660_000 }, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-orchestrator-live-"));
+  try {
+    const { isError, payload } = await delegate(
+      cwd,
+      "Create proof.txt with exactly pi-orchestrator-live-ok followed by one newline. Read it back and verify the exact content. Do not create other files.",
+      ZERO_METRICS
+    );
+    assert.equal(isError, false, JSON.stringify(payload));
+    assert.equal(payload.outcome, "completed", JSON.stringify(payload));
+    assert.equal(payload.role, "worker");
+    assert.deepEqual(payload.model, payload.roles.worker);
+    assert.equal(payload.plan, undefined);
+    assert.ok(payload.usage.worker.total_tokens > 0, JSON.stringify(payload.usage));
+    assert.ok(payload.usage.total.cost_usd > 0, JSON.stringify(payload.usage));
+    assert.equal(await readFile(join(cwd, "proof.txt"), "utf8"), "pi-orchestrator-live-ok\n");
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test("real Pi supervisor plans a hard task read-only before the worker", { skip: !enabled, timeout: 660_000 }, async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "pi-orchestrator-live-hard-"));
+  try {
+    const { isError, payload } = await delegate(
+      cwd,
+      "Create plan-proof.txt with exactly pi-orchestrator-plan-ok followed by one newline. Read it back and verify the exact content. Do not create other files.",
+      { ...ZERO_METRICS, impact_risk: { score: 2, evidence: "The live proof forces the hard route to exercise the supervisor." } }
+    );
+    assert.equal(isError, false, JSON.stringify(payload));
+    assert.equal(payload.outcome, "completed", JSON.stringify(payload));
+    assert.equal(payload.routing.classification, "hard");
+    assert.equal(payload.plan.outcome, "completed", JSON.stringify(payload.plan));
+    assert.ok(payload.usage.supervisor.total_tokens > 0, JSON.stringify(payload.usage));
+    assert.ok(payload.usage.worker.total_tokens > 0, JSON.stringify(payload.usage));
+    assert.equal(await readFile(join(cwd, "plan-proof.txt"), "utf8"), "pi-orchestrator-plan-ok\n");
+  } finally {
     await rm(cwd, { recursive: true, force: true });
   }
 });

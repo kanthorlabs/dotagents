@@ -42,7 +42,7 @@ function classify(scores, inspection = SELF_CONTAINED) {
   return classifyMetrics(metrics(scores), inspection);
 }
 
-test("routes evidence-backed totals below six to Sol with medium effort", () => {
+test("classifies evidence-backed totals below six as other", () => {
   const result = classify({
     reasoning_depth: 1,
     system_span: 1,
@@ -52,14 +52,12 @@ test("routes evidence-backed totals below six to Sol with medium effort", () => 
   });
   assert.equal(result.score, 5);
   assert.equal(result.classification, "other");
-  assert.equal(result.provider, "openai-codex");
-  assert.equal(result.model, "gpt-6.1-sol");
-  assert.equal(result.effort, "medium");
+  assert.equal(result.model, undefined);
   assert.deepEqual(result.reasons, []);
   assert.deepEqual(result.inspection, SELF_CONTAINED);
 });
 
-test("routes an evidence-backed total of six to Astra with high effort", () => {
+test("classifies an evidence-backed total of six as hard", () => {
   const result = classify({
     reasoning_depth: 1,
     system_span: 1,
@@ -69,8 +67,6 @@ test("routes an evidence-backed total of six to Astra with high effort", () => {
   });
   assert.equal(result.score, 6);
   assert.equal(result.classification, "hard");
-  assert.equal(result.model, "gpt-6-astra");
-  assert.equal(result.effort, "high");
   assert.deepEqual(result.reasons, ["score>=6"]);
 });
 

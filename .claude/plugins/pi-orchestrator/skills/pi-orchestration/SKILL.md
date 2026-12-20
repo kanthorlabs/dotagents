@@ -1,7 +1,7 @@
 ---
 name: pi-orchestration
 description: Use when Claude Code must delegate coding implementation to Pi, ask Pi to modify a project, or orchestrate Pi worker tasks.
-version: 0.3.0
+version: 0.4.0
 ---
 
 # Pi orchestration

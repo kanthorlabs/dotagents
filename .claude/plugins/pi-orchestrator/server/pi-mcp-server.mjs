@@ -2,9 +2,10 @@ import { spawn } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { loadConfig } from "./config.mjs";
 import { classifyMetrics } from "./routing.mjs";
 
-const SERVER_VERSION = "0.3.0";
+const SERVER_VERSION = "0.4.0";
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05";
 const MAX_RECORD_BYTES = 10 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 50 * 1024;
@@ -37,6 +38,50 @@ End the final response with STATUS, SUMMARY, CHANGES, VALIDATION, and QUESTIONS.
 
 Follow-up from Claude Code:`;
 
+const SUPERVISOR_TOOLS = "read,grep,find,ls";
+
+const SUPERVISOR_ROLE = `Act as the supervisor for a Claude Code orchestrator.
+A separate worker model implements the task in the current working directory.
+Inspect the project with read-only tools. Do not modify files.
+Do not invoke Claude Code or delegate the task again.`;
+
+const PLAN_PROTOCOL = `${SUPERVISOR_ROLE}
+Write an implementation plan that the worker can follow without further design work.
+Name the files, the order of changes, the invariants to preserve, and the validation commands.
+If the task cannot be planned without an answer from Claude Code, report STATUS: blocked.
+End the final response with these sections:
+STATUS: completed or blocked
+PLAN
+RISKS
+VALIDATION
+QUESTIONS
+
+Task from Claude Code:`;
+
+const UNBLOCK_PROTOCOL = `The worker stopped before it completed the task. Its report follows.
+Inspect the project with read-only tools and find the cause.
+Give exact guidance that the worker can apply directly.
+If only Claude Code can resolve the blocker, report STATUS: blocked and list the questions.
+End the final response with these sections:
+STATUS: completed or blocked
+DIAGNOSIS
+GUIDANCE
+QUESTIONS
+
+Worker report:`;
+
+const SUPERVISOR_FOLLOW_UP_PROTOCOL = `Answer the question below as the supervisor. Do not modify files.
+End the final response with STATUS, ANSWER, and QUESTIONS.
+
+Question from Claude Code:`;
+
+const GUIDANCE_PROTOCOL = `Continue the existing delegated task.
+The supervisor reviewed your report. Apply the guidance below in the current working directory.
+Run relevant validation again.
+End the final response with STATUS, SUMMARY, CHANGES, VALIDATION, and QUESTIONS.
+
+Guidance from the supervisor:`;
+
 function metricInputSchema(description) {
   return {
     type: "object",
@@ -61,7 +106,7 @@ function metricInputSchema(description) {
 const TOOLS = [
   {
     name: "delegate",
-    description: "Delegate one self-contained coding task to a persistent Pi worker. Pi can inspect files, modify files, and run commands in cwd. Include the objective, context, constraints, acceptance criteria, and required validation. The call returns only after Pi fully settles.",
+    description: "Delegate one self-contained coding task to persistent Pi sessions. The config selects a supervisor model and a worker model. A hard task gets a read-only supervisor plan before the worker starts. A blocked or failed worker gets supervisor guidance up to the configured round limit. The worker can inspect files, modify files, and run commands in cwd. Include the objective, context, constraints, acceptance criteria, and required validation. The call returns only after every Pi run settles.",
     inputSchema: {
       type: "object",
       properties: {
@@ -124,7 +169,7 @@ const TOOLS = [
   },
   {
     name: "follow_up",
-    description: "Continue a Pi task in the same session. Use this for answers, review findings, corrections, or additional validation.",
+    description: "Continue a Pi task in the same session of one role. Send answers, review findings, corrections, or additional validation to the worker. Send questions to the read-only supervisor.",
     inputSchema: {
       type: "object",
       properties: {
@@ -137,6 +182,11 @@ const TOOLS = [
           type: "string",
           minLength: 1,
           description: "Answer, correction, review finding, or additional requirement."
+        },
+        role: {
+          type: "string",
+          enum: ["worker", "supervisor"],
+          description: "Session that receives the message. Default: worker."
         }
       },
       required: ["task_id", "message"],
@@ -145,7 +195,7 @@ const TOOLS = [
   },
   {
     name: "status",
-    description: "Inspect one Pi task or list all tasks without changing their sessions.",
+    description: "Inspect one Pi task or list all tasks without changing their sessions. The result includes each role session, the escalation count, and the usage.",
     inputSchema: {
       type: "object",
       properties: {
@@ -160,7 +210,7 @@ const TOOLS = [
   },
   {
     name: "abort",
-    description: "Abort the active run for one Pi task while preserving its session for a later follow-up.",
+    description: "Abort the active run of every role for one Pi task. The sessions stay available for a later follow-up.",
     inputSchema: {
       type: "object",
       properties: {
@@ -176,7 +226,7 @@ const TOOLS = [
   },
   {
     name: "close",
-    description: "Close one Pi worker process and remove it from the bridge. Close only after Claude finishes verification.",
+    description: "Close every Pi process of one task and remove the task from the bridge. Close only after Claude finishes verification.",
     inputSchema: {
       type: "object",
       properties: {
@@ -313,11 +363,35 @@ function requireString(object, key) {
   return value;
 }
 
+function emptyUsage() {
+  return { input: 0, output: 0, cache_read: 0, cache_write: 0, total_tokens: 0, cost_usd: 0 };
+}
+
+function addUsage(target, usage) {
+  if (!usage || typeof usage !== "object") return;
+  target.input += Number(usage.input) || 0;
+  target.output += Number(usage.output) || 0;
+  target.cache_read += Number(usage.cacheRead) || 0;
+  target.cache_write += Number(usage.cacheWrite) || 0;
+  target.total_tokens += Number(usage.totalTokens) || 0;
+  target.cost_usd += Number(usage.cost?.total) || 0;
+}
+
+function sumUsage(values) {
+  const total = emptyUsage();
+  for (const value of values) {
+    for (const key of Object.keys(total)) total[key] += value[key];
+  }
+  return total;
+}
+
 class PiSession {
-  constructor(taskId, cwd, routing) {
+  constructor(taskId, role, cwd, roleConfig) {
     this.taskId = taskId;
+    this.role = role;
     this.cwd = cwd;
-    this.routing = routing;
+    this.roleConfig = roleConfig;
+    this.usage = emptyUsage();
     this.createdAt = new Date().toISOString();
     this.state = "starting";
     this.runCount = 0;
@@ -340,11 +414,12 @@ class PiSession {
       "--mode",
       "rpc",
       "--name",
-      `claude-${this.taskId}`,
+      `claude-${this.taskId}-${this.role}`,
       "--model",
-      `${this.routing.provider}/${this.routing.model}`,
+      `${this.roleConfig.provider}/${this.roleConfig.model}`,
       "--thinking",
-      this.routing.effort
+      this.roleConfig.effort,
+      ...(this.role === "supervisor" ? ["--tools", SUPERVISOR_TOOLS, "--no-mcp"] : [])
     ];
     this.child = spawn(PI_COMMAND, args, {
       cwd: this.cwd,
@@ -399,6 +474,7 @@ class PiSession {
     if (event?.type === "agent_settled") run.settled.resolve();
     if (event?.type === "message_end" && event.message?.role === "assistant") {
       run.lastAssistant = event.message;
+      addUsage(this.usage, event.message.usage);
     }
     if (event?.type === "tool_execution_start") {
       run.toolCalls.set(event.toolCallId, { name: event.toolName, failed: false });
@@ -467,13 +543,13 @@ class PiSession {
 
   verifyRouting(data) {
     const selected = data?.model;
-    if (selected?.provider !== this.routing.provider || selected?.id !== this.routing.model) {
+    if (selected?.provider !== this.roleConfig.provider || selected?.id !== this.roleConfig.model) {
       const actual = selected ? `${selected.provider}/${selected.id}` : "none";
-      const expected = `${this.routing.provider}/${this.routing.model}`;
-      throw new Error(`Pi selected ${actual}; expected ${expected}`);
+      const expected = `${this.roleConfig.provider}/${this.roleConfig.model}`;
+      throw new Error(`Pi ${this.role} selected ${actual}; expected ${expected}`);
     }
-    if (data?.thinkingLevel !== this.routing.effort) {
-      throw new Error(`Pi selected ${data?.thinkingLevel || "none"} effort; expected ${this.routing.effort}`);
+    if (data?.thinkingLevel !== this.roleConfig.effort) {
+      throw new Error(`Pi ${this.role} selected ${data?.thinkingLevel || "none"} effort; expected ${this.roleConfig.effort}`);
     }
   }
 
@@ -516,11 +592,12 @@ class PiSession {
       const toolCalls = [...run.toolCalls.values()];
       const result = {
         task_id: this.taskId,
+        role: this.role,
         outcome,
         run: this.runCount,
         kind,
         cwd: this.cwd,
-        routing: this.routing,
+        model: this.roleConfig,
         pi_session_id: this.sessionId,
         pi_session_file: this.sessionFile,
         response: response.text,
@@ -544,11 +621,12 @@ class PiSession {
       }
       const result = {
         task_id: this.taskId,
+        role: this.role,
         outcome: timedOut ? "timed_out" : "failed",
         run: this.runCount,
         kind,
         cwd: this.cwd,
-        routing: this.routing,
+        model: this.roleConfig,
         pi_session_id: this.sessionId,
         pi_session_file: this.sessionFile,
         error: errorMessage(error),
@@ -577,16 +655,16 @@ class PiSession {
 
   snapshot() {
     return {
-      task_id: this.taskId,
+      role: this.role,
       state: this.state,
-      cwd: this.cwd,
-      routing: this.routing,
+      model: this.roleConfig,
       pi_session_id: this.sessionId,
       pi_session_file: this.sessionFile,
       run_count: this.runCount,
       created_at: this.createdAt,
       last_outcome: this.lastResult?.outcome,
-      last_error: this.lastResult?.error
+      last_error: this.lastResult?.error,
+      usage: this.usage
     };
   }
 
@@ -642,8 +720,11 @@ class PiSession {
   }
 }
 
-const sessions = new Map();
+const tasks = new Map();
 const activeRequests = new Map();
+const STOP_OUTCOMES = ["failed", "aborted", "timed_out"];
+const ESCALATION_OUTCOMES = ["blocked", "failed"];
+const ROLES = ["worker", "supervisor"];
 let taskSequence = 0;
 let shuttingDown = false;
 
@@ -652,10 +733,174 @@ function nextTaskId() {
   return `pi-${Date.now().toString(36)}-${taskSequence.toString(36)}`;
 }
 
-function getSession(taskId) {
-  const session = sessions.get(taskId);
-  if (!session) throw new Error(`Unknown task_id: ${taskId}`);
-  return session;
+function getTask(taskId) {
+  const task = tasks.get(taskId);
+  if (!task) throw new Error(`Unknown task_id: ${taskId}`);
+  return task;
+}
+
+class Task {
+  constructor(taskId, cwd, routing, config, taskText) {
+    this.taskId = taskId;
+    this.cwd = cwd;
+    this.routing = routing;
+    this.config = config;
+    this.taskText = taskText;
+    this.sessions = {};
+    this.plan = undefined;
+    this.escalations = [];
+    this.cancelRequested = false;
+    this.lastResult = undefined;
+    this.closed = false;
+  }
+
+  state() {
+    if (this.closed) return "closed";
+    const sessions = Object.values(this.sessions);
+    if (sessions.some((session) => session.state === "running")) return "running";
+    if (sessions.length === 0 || sessions.some((session) => session.state === "starting")) return "starting";
+    return (this.sessions.worker ?? this.sessions.supervisor).state;
+  }
+
+  async session(role) {
+    let session = this.sessions[role];
+    if (session) return session;
+    session = new PiSession(this.taskId, role, this.cwd, this.config.roles[role]);
+    this.sessions[role] = session;
+    try {
+      await session.start();
+    } catch (error) {
+      await session.close().catch(() => undefined);
+      session.state = "failed";
+      throw error;
+    }
+    return session;
+  }
+
+  stopped(role, kind, outcome, error) {
+    return {
+      task_id: this.taskId,
+      role,
+      outcome,
+      kind,
+      cwd: this.cwd,
+      model: this.config.roles[role],
+      error,
+      stderr: this.sessions[role]?.stderr || undefined
+    };
+  }
+
+  async runRole(role, message, kind) {
+    if (this.cancelRequested) return this.stopped(role, kind, "aborted", "The task was aborted");
+    try {
+      const session = await this.session(role);
+      return await session.run(message, kind);
+    } catch (error) {
+      return this.stopped(role, kind, this.cancelRequested ? "aborted" : "failed", errorMessage(error));
+    }
+  }
+
+  workerBriefing(note) {
+    const plan = this.sessions.supervisor?.lastResult?.response;
+    const planSection = plan ? `\n\nPlan from the supervisor:\n${plan}` : "";
+    const noteSection = note ? `\n\nNote from Claude Code:\n${note}` : "";
+    return `${WORKER_PROTOCOL}\n\n${this.taskText}${planSection}${noteSection}`;
+  }
+
+  async delegate() {
+    if (this.routing.classification === "hard") {
+      this.plan = await this.runRole("supervisor", `${PLAN_PROTOCOL}\n\n${this.taskText}`, "plan");
+      if (this.plan.outcome !== "completed") return this.plan;
+    }
+    const result = await this.runRole("worker", this.workerBriefing(), "delegate");
+    return this.escalate(result);
+  }
+
+  async escalate(result) {
+    let current = result;
+    for (let round = 1; round <= this.config.max_rounds; round += 1) {
+      if (!ESCALATION_OUTCOMES.includes(current.outcome)) break;
+      if (this.cancelRequested || this.sessions.worker?.state !== "idle") break;
+      const briefing = this.sessions.supervisor
+        ? ""
+        : `${SUPERVISOR_ROLE}\n\nTask from Claude Code:\n${this.taskText}\n\n`;
+      const report = current.response || current.error || "The worker returned no report.";
+      const guidance = await this.runRole("supervisor", `${briefing}${UNBLOCK_PROTOCOL}\n\n${report}`, "unblock");
+      this.escalations.push({
+        round,
+        worker_outcome: current.outcome,
+        supervisor_outcome: guidance.outcome,
+        guidance: guidance.response || guidance.error
+      });
+      if (guidance.outcome !== "completed") break;
+      current = await this.runRole("worker", `${GUIDANCE_PROTOCOL}\n\n${guidance.response}`, "guidance");
+    }
+    return current;
+  }
+
+  async followUp(role, message) {
+    this.cancelRequested = false;
+    if (role === "supervisor") {
+      const briefing = this.sessions.supervisor
+        ? ""
+        : `${SUPERVISOR_ROLE}\n\nTask from Claude Code:\n${this.taskText}\n\n`;
+      return this.runRole("supervisor", `${briefing}${SUPERVISOR_FOLLOW_UP_PROTOCOL}\n\n${message}`, "follow_up");
+    }
+    const result = this.sessions.worker
+      ? await this.runRole("worker", `${FOLLOW_UP_PROTOCOL}\n\n${message}`, "follow_up")
+      : await this.runRole("worker", this.workerBriefing(message), "delegate");
+    return this.escalate(result);
+  }
+
+  usage() {
+    const byRole = Object.fromEntries(
+      Object.entries(this.sessions).map(([role, session]) => [role, session.usage])
+    );
+    return { ...byRole, total: sumUsage(Object.values(byRole)) };
+  }
+
+  report(result) {
+    this.lastResult = result;
+    return {
+      ...result,
+      routing: this.routing,
+      roles: this.config.roles,
+      config: {
+        max_rounds: this.config.max_rounds,
+        sources: this.config.sources,
+        files: this.config.files
+      },
+      plan: this.plan ? { outcome: this.plan.outcome, response: this.plan.response || this.plan.error } : undefined,
+      escalations: this.escalations,
+      usage: this.usage()
+    };
+  }
+
+  async abort() {
+    this.cancelRequested = true;
+    await Promise.all(Object.values(this.sessions).map((session) => session.abort().catch(() => undefined)));
+  }
+
+  async close() {
+    await Promise.allSettled(Object.values(this.sessions).map((session) => session.close()));
+    this.closed = true;
+  }
+
+  snapshot() {
+    return {
+      task_id: this.taskId,
+      state: this.state(),
+      cwd: this.cwd,
+      routing: this.routing,
+      roles: this.config.roles,
+      sessions: Object.fromEntries(ROLES.map((role) => [role, this.sessions[role]?.snapshot() ?? null])),
+      plan_outcome: this.plan?.outcome,
+      escalation_rounds: this.escalations.length,
+      last_outcome: this.lastResult?.outcome,
+      last_error: this.lastResult?.error,
+      usage: this.usage()
+    };
+  }
 }
 
 function textResult(payload, isError = false) {
@@ -665,33 +910,22 @@ function textResult(payload, isError = false) {
   };
 }
 
+function taskResult(task, result) {
+  const payload = task.report(result);
+  return textResult(payload, STOP_OUTCOMES.includes(payload.outcome));
+}
+
 async function callTool(name, args, requestId) {
   if (name === "delegate") {
-    const task = requireString(args, "task");
+    const taskText = requireString(args, "task");
     const cwd = await normalizeCwd(requireString(args, "cwd"));
     const routing = classifyMetrics(args?.metrics, args?.inspection);
-    const taskId = nextTaskId();
-    const session = new PiSession(taskId, cwd, routing);
-    sessions.set(taskId, session);
-    activeRequests.set(requestId, session);
+    const config = await loadConfig(cwd);
+    const task = new Task(nextTaskId(), cwd, routing, config, taskText);
+    tasks.set(task.taskId, task);
+    activeRequests.set(requestId, task);
     try {
-      await session.start();
-      const result = await session.run(`${WORKER_PROTOCOL}\n\n${task}`, "delegate");
-      return textResult(result, ["failed", "aborted", "timed_out"].includes(result.outcome));
-    } catch (error) {
-      const outcome = session.cancelRequested ? "aborted" : "failed";
-      await session.close().catch(() => undefined);
-      const result = {
-        task_id: taskId,
-        outcome,
-        cwd,
-        routing,
-        error: errorMessage(error),
-        stderr: session.stderr || undefined
-      };
-      session.lastResult = result;
-      session.state = "failed";
-      return textResult(result, true);
+      return taskResult(task, await task.delegate());
     } finally {
       activeRequests.delete(requestId);
     }
@@ -700,11 +934,12 @@ async function callTool(name, args, requestId) {
   if (name === "follow_up") {
     const taskId = requireString(args, "task_id");
     const message = requireString(args, "message");
-    const session = getSession(taskId);
-    activeRequests.set(requestId, session);
+    const role = args?.role ?? "worker";
+    if (!ROLES.includes(role)) throw new Error(`role must be one of ${ROLES.join(", ")}`);
+    const task = getTask(taskId);
+    activeRequests.set(requestId, task);
     try {
-      const result = await session.run(`${FOLLOW_UP_PROTOCOL}\n\n${message}`, "follow_up");
-      return textResult(result, ["failed", "aborted", "timed_out"].includes(result.outcome));
+      return taskResult(task, await task.followUp(role, message));
     } finally {
       activeRequests.delete(requestId);
     }
@@ -716,23 +951,23 @@ async function callTool(name, args, requestId) {
       if (typeof taskId !== "string" || taskId.trim() === "") {
         throw new Error("task_id must be a non-empty string");
       }
-      return textResult(getSession(taskId).snapshot());
+      return textResult(getTask(taskId).snapshot());
     }
-    return textResult({ tasks: [...sessions.values()].map((session) => session.snapshot()) });
+    return textResult({ tasks: [...tasks.values()].map((task) => task.snapshot()) });
   }
 
   if (name === "abort") {
     const taskId = requireString(args, "task_id");
-    const session = getSession(taskId);
-    await session.abort();
-    return textResult({ task_id: taskId, abort_requested: true, state: session.state });
+    const task = getTask(taskId);
+    await task.abort();
+    return textResult({ task_id: taskId, abort_requested: true, state: task.state() });
   }
 
   if (name === "close") {
     const taskId = requireString(args, "task_id");
-    const session = getSession(taskId);
-    await session.close();
-    sessions.delete(taskId);
+    const task = getTask(taskId);
+    await task.close();
+    tasks.delete(taskId);
     return textResult({ task_id: taskId, closed: true });
   }
 
@@ -760,7 +995,7 @@ async function handleRequest(message) {
       protocolVersion: message.params?.protocolVersion || DEFAULT_PROTOCOL_VERSION,
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: "pi-orchestrator", version: SERVER_VERSION },
-      instructions: "Support every metric with evidence. Inspect project paths unless the task is self-contained. The bridge validates the assessment and computes the route."
+      instructions: "Support every metric with evidence. Inspect project paths unless the task is self-contained. The bridge validates the assessment, loads the supervisor and worker models from the config files, plans hard tasks with the supervisor, and escalates a blocked worker to the supervisor."
     });
     return;
   }
@@ -795,8 +1030,8 @@ async function handleRequest(message) {
 
 function handleNotification(message) {
   if (message.method !== "notifications/cancelled") return;
-  const session = activeRequests.get(message.params?.requestId);
-  if (session) session.abort().catch(() => undefined);
+  const task = activeRequests.get(message.params?.requestId);
+  if (task) task.abort().catch(() => undefined);
 }
 
 function consumeClientLine(line) {
@@ -821,7 +1056,7 @@ function consumeClientLine(line) {
 async function shutdown(exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
-  await Promise.allSettled([...sessions.values()].map((session) => session.close()));
+  await Promise.allSettled([...tasks.values()].map((task) => task.close()));
   process.exitCode = exitCode;
 }
 

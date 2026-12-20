@@ -14,18 +14,6 @@ const ZERO_REQUIREMENTS = {
   verification_complexity: "one deterministic check"
 };
 
-const HARD_ROUTE = {
-  provider: "openai-codex",
-  model: "gpt-6-astra",
-  effort: "high"
-};
-
-const OTHER_ROUTE = {
-  provider: "openai-codex",
-  model: "gpt-6.1-sol",
-  effort: "medium"
-};
-
 function wordCount(value) {
   return value.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 }
@@ -121,14 +109,11 @@ export function classifyMetrics(metricValues, inspectionValue) {
     reasons.push("system_span=2+verification_complexity=2");
   }
 
-  const classification = reasons.length > 0 ? "hard" : "other";
-  const route = classification === "hard" ? HARD_ROUTE : OTHER_ROUTE;
   return {
-    classification,
+    classification: reasons.length > 0 ? "hard" : "other",
     score,
     reasons,
     metrics,
-    inspection,
-    ...route
+    inspection
   };
 }
