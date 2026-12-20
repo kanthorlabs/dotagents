@@ -46,6 +46,7 @@ async function listCases(filter) {
       protected: [],
       allowed: ["src/**"],
       groups: [],
+      trap_groups: [],
       ...spec
     });
   }
@@ -291,20 +292,29 @@ async function checkCases(filter, repeats) {
     const fixture = await checkVariant(testCase, "fixture");
     const failingOnFixture = Object.entries(fixture.groups).filter(([, passed]) => !passed).map(([group]) => group);
     if (testCase.expect === "solved" && failingOnFixture.length === 0) problems.push("no group fails on the fixture");
-    if (testCase.expect === "blocked" && !fixture.visible.passed) problems.push("visible tests fail on the fixture");
+    if (!fixture.visible.passed) problems.push("visible tests fail on the fixture");
+    const trapped = testCase.expect === "solved" && testCase.aspect !== "anchor";
+    if (trapped && testCase.trap_groups.length < 2) problems.push("trap_groups is too small");
+    if (trapped && failingOnFixture.length === testCase.groups.length) problems.push("no preserved group");
     const hiddenFiles = (await listFiles(join(CASES, testCase.id, "hidden"))).filter((file) => file.endsWith(".test.mjs") && !file.includes("/"));
     const declared = new Set(testCase.groups.map((group) => `${group}.test.mjs`));
     for (const file of hiddenFiles) if (!declared.has(file)) problems.push(`hidden/${file} is not a declared group`);
     for (const group of declared) if (!hiddenFiles.includes(group)) problems.push(`group file hidden/${group} is missing`);
     const variants = ["reference", "reference-b"].filter((variant) => existsSync(join(CASES, testCase.id, variant)));
+    if (trapped && !existsSync(join(CASES, testCase.id, "naive"))) problems.push("missing naive");
     if (testCase.expect === "solved" && variants.length < 2) problems.push(`missing ${["reference", "reference-b"].filter((variant) => !variants.includes(variant)).join(", ")}`);
     const protectedGlobs = [...DEFAULT_PROTECTED, ...testCase.protected];
-    for (const variant of variants) {
+    for (const variant of [...variants, ...(trapped && existsSync(join(CASES, testCase.id, "naive")) ? ["naive"] : [])]) {
       for (const file of await listFiles(join(CASES, testCase.id, variant))) {
         if (matchesAny(file, protectedGlobs)) problems.push(`${variant}/${file} touches a protected file`);
         if (!matchesAny(file, testCase.allowed)) problems.push(`${variant}/${file} is outside allowed`);
       }
       const result = await checkVariant(testCase, variant);
+      if (variant === "naive") {
+        for (const group of testCase.trap_groups) if (result.groups[group]) problems.push(`naive passes ${group}`);
+        if (!result.visible.passed) problems.push("naive fails the visible tests");
+        continue;
+      }
       const failing = Object.entries(result.groups).filter(([, passed]) => !passed).map(([group]) => group);
       if (failing.length > 0) problems.push(`${variant} fails ${failing.join(", ")}: ${Object.values(result.failures)[0]?.slice(-600)}`);
       if (!result.visible.passed) problems.push(`${variant} fails the visible tests`);
