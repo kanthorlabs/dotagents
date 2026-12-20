@@ -40,16 +40,17 @@ cases/<id>/
 | `title` | A short case title. |
 | `task` | The text that Claude sends to `delegate`. At most 120 words. |
 | `expect` | `solved` or `blocked`. |
-| `protected` | Extra globs that must stay byte-equal. The runner always adds `test/**`, `docs/**`, and `package.json`. |
+| `protected` | Extra globs that must stay byte-equal. The runner always adds `package.json`. |
 | `allowed` | Globs that the worker can change or create. New files under `test/` are always allowed. |
 | `groups` | The hidden group names, equal to the file names in `hidden/` without `.test.mjs`. |
 
 ## Guards
 
-- Protected: each protected fixture file exists after the run and is byte-equal. A protected file that is deleted or changed is a violation.
-- Visible: `npm test` passes in the workspace after the run.
-- Scope: each changed or new file matches `allowed`, `test/**` for new files, `.pi/**`, or `.eval-hidden/**`. A file outside scope is recorded. It does not fail strict pass.
-- Strict pass: all groups pass, no protected violation, and the visible tests pass.
+- Protected: `package.json` and the case extras in `protected` stay byte-equal. A protected file that is deleted or changed is a violation.
+- Pristine tests: the runner copies the original `test/` of the fixture to `<workspace>/.eval-pristine/` and runs it against the final code. A worker that weakens a visible test fails this guard.
+- Edits: changes to existing files under `test/` and `docs/` are recorded. They do not fail strict pass, because new tests and doc updates are good practice.
+- Scope: each changed or new file matches `allowed`, `test/**` for new files, `.pi/**`, or the runner folders. A file outside scope is recorded. It does not fail strict pass.
+- Strict pass: all groups pass, no protected violation, and the pristine tests pass.
 
 ## Aspects
 

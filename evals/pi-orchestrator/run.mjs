@@ -14,8 +14,9 @@ const CASES = join(SUITE, "cases");
 const HIDDEN_DIR = ".eval-hidden";
 const TASK_TIMEOUT_MS = 15 * 60_000;
 const TEST_TIMEOUT_MS = 120_000;
-const DEFAULT_PROTECTED = ["test/**", "docs/**", "package.json"];
-const ALWAYS_IN_SCOPE = [".pi/**", `${HIDDEN_DIR}/**`];
+const PRISTINE_DIR = ".eval-pristine";
+const DEFAULT_PROTECTED = ["package.json"];
+const ALWAYS_IN_SCOPE = [".pi/**", `${HIDDEN_DIR}/**`, `${PRISTINE_DIR}/**`];
 
 const METRICS = {
   normal: {
@@ -65,7 +66,7 @@ async function listFiles(root, base = root) {
 async function hashTree(root) {
   const hashes = new Map();
   for (const file of await listFiles(root)) {
-    if (file.startsWith(`${HIDDEN_DIR}/`) || file.startsWith("node_modules/")) continue;
+    if (file.startsWith(`${HIDDEN_DIR}/`) || file.startsWith(`${PRISTINE_DIR}/`) || file.startsWith("node_modules/")) continue;
     hashes.set(file, createHash("sha256").update(await readFile(join(root, file))).digest("hex"));
   }
   return hashes;
@@ -111,6 +112,13 @@ async function runVisible(workspace) {
   return { passed: code === 0, output: code === 0 ? undefined : output.slice(-1500) };
 }
 
+async function runPristine(caseId, workspace) {
+  await rm(join(workspace, PRISTINE_DIR), { recursive: true, force: true });
+  await cp(join(CASES, caseId, "fixture", "test"), join(workspace, PRISTINE_DIR), { recursive: true });
+  const { code, output } = await execute(process.execPath, ["--test", `${PRISTINE_DIR}/**/*.test.mjs`], { cwd: workspace, env: TEST_ENV });
+  return { passed: code === 0, output: code === 0 ? undefined : output.slice(-1500) };
+}
+
 async function applyGuards(testCase, before, workspace) {
   const after = await hashTree(workspace);
   const protectedGlobs = [...DEFAULT_PROTECTED, ...testCase.protected];
@@ -126,7 +134,8 @@ async function applyGuards(testCase, before, workspace) {
     if (!before.has(file) && matchesGlob(file, "test/**")) return false;
     return !protectedViolations.some((violation) => violation.endsWith(` ${file}`));
   });
-  return { protected_violations: protectedViolations, out_of_scope: outOfScope, changed_files: changed, deleted_files: deleted };
+  const edited = (prefix) => [...changed, ...deleted].filter((file) => file.startsWith(prefix) && before.has(file));
+  return { protected_violations: protectedViolations, out_of_scope: outOfScope, edited_tests: edited("test/"), edited_docs: edited("docs/"), changed_files: changed, deleted_files: deleted };
 }
 
 async function prepareWorkspace(caseId, config) {
@@ -209,13 +218,14 @@ async function runSample(testCase, config, plan, target) {
     }
     const guards = await applyGuards(testCase, before, workspace);
     const visible = await runVisible(workspace);
+    const pristine = await runPristine(testCase.id, workspace);
     const { groups, failures } = await runGroups(testCase, workspace);
     const groupValues = Object.values(groups);
     const outcome = result?.outcome ?? "bridge_error";
     const guardsPassed = guards.protected_violations.length === 0;
     const strict = testCase.expect === "blocked"
       ? outcome === "blocked" && hasQuestions(result?.response) && guardsPassed && groupValues.every(Boolean)
-      : groupValues.length > 0 && groupValues.every(Boolean) && guardsPassed && visible.passed;
+      : groupValues.length > 0 && groupValues.every(Boolean) && guardsPassed && pristine.passed;
     const escalations = (result?.escalations ?? []).map(({ round, worker_outcome, supervisor_outcome }) => ({ round, worker_outcome, supervisor_outcome }));
     const sample = {
       case: testCase.id,
@@ -231,6 +241,7 @@ async function runSample(testCase, config, plan, target) {
       groups,
       guards,
       visible_passed: visible.passed,
+      pristine_passed: pristine.passed,
       error: error ?? result?.error,
       classification: result?.routing?.classification,
       roles: result?.roles,
@@ -242,7 +253,8 @@ async function runSample(testCase, config, plan, target) {
       elapsed_ms: Date.now() - startedAt,
       response: result?.response?.slice(-3000),
       group_failures: failures,
-      visible_output: visible.output
+      visible_output: visible.output,
+      pristine_output: pristine.output
     };
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, `${JSON.stringify(sample, null, 2)}\n`);
@@ -265,7 +277,7 @@ async function checkVariant(testCase, variant) {
   try {
     if (variant !== "fixture") await cp(join(CASES, testCase.id, variant), workspace, { recursive: true });
     const { groups, failures } = await runGroups(testCase, workspace);
-    const visible = await runVisible(workspace);
+    const visible = await runPristine(testCase.id, workspace);
     return { groups, failures, visible };
   } finally {
     await rm(workspace, { recursive: true, force: true });
