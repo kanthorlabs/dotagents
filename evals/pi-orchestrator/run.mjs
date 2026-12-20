@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, matchesGlob, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -12,44 +13,46 @@ const SERVER = join(REPO, ".claude", "plugins", "pi-orchestrator", "server", "pi
 const CASES = join(SUITE, "cases");
 const HIDDEN_DIR = ".eval-hidden";
 const TASK_TIMEOUT_MS = 15 * 60_000;
-const HIDDEN_TIMEOUT_MS = 60_000;
+const TEST_TIMEOUT_MS = 120_000;
+const DEFAULT_PROTECTED = ["test/**", "docs/**", "package.json"];
+const ALWAYS_IN_SCOPE = [".pi/**", `${HIDDEN_DIR}/**`];
 
 const METRICS = {
-  zero: {
-    reasoning_depth: { score: 0, evidence: "The evaluation case requires one direct and mechanical change." },
-    system_span: { score: 0, evidence: "The evaluation case changes one local source module only." },
-    uncertainty: { score: 0, evidence: "The task text states the complete required behavior clearly." },
-    impact_risk: { score: 0, evidence: "The temporary evaluation workspace is local and fully reversible." },
-    verification_complexity: { score: 0, evidence: "One deterministic node test command verifies the result." }
-  },
   normal: {
-    reasoning_depth: { score: 1, evidence: "The case needs normal design or debugging of one module." },
-    system_span: { score: 1, evidence: "The case changes one module and its tests." },
-    uncertainty: { score: 1, evidence: "The task text needs some discovery of edge cases." },
-    impact_risk: { score: 1, evidence: "The change alters the public behavior of one module." },
+    reasoning_depth: { score: 1, evidence: "The case needs normal design or debugging across the project." },
+    system_span: { score: 1, evidence: "The case changes several files in one subsystem." },
+    uncertainty: { score: 1, evidence: "The task text needs some discovery in the repository." },
+    impact_risk: { score: 1, evidence: "The change alters the public behavior of the project." },
     verification_complexity: { score: 1, evidence: "Several deterministic node tests verify the result." }
   },
   hard: {
     reasoning_depth: { score: 2, evidence: "The case needs invariants, ordering rules, or an algorithm." },
     system_span: { score: 1, evidence: "The case changes one subsystem with several rules." },
-    uncertainty: { score: 1, evidence: "The task text needs discovery of causes or edge cases." },
-    impact_risk: { score: 2, evidence: "The case covers concurrency, money, or time calculations." },
+    uncertainty: { score: 1, evidence: "The task text needs discovery of causes or rules." },
+    impact_risk: { score: 2, evidence: "The case covers stored data, compatibility, or allocation rules." },
     verification_complexity: { score: 1, evidence: "Several deterministic node tests verify the result." }
   }
 };
-const TIER_METRICS = { easy: "zero", medium: "normal", hard: "hard" };
 
-async function listCases(tiers) {
-  const ids = (await readdir(CASES)).sort();
+async function listCases(filter) {
   const cases = [];
-  for (const id of ids) {
+  for (const id of (await readdir(CASES)).sort()) {
+    if (filter && !filter.includes(id)) continue;
     const spec = JSON.parse(await readFile(join(CASES, id, "case.json"), "utf8"));
-    if (!tiers || tiers.includes(spec.tier)) cases.push({ id, ...spec });
+    cases.push({
+      id,
+      expect: "solved",
+      protected: [],
+      allowed: ["src/**"],
+      groups: [],
+      ...spec
+    });
   }
   return cases;
 }
 
 async function listFiles(root, base = root) {
+  if (!existsSync(root)) return [];
   const files = [];
   for (const entry of await readdir(root, { withFileTypes: true })) {
     const path = join(root, entry.name);
@@ -59,13 +62,26 @@ async function listFiles(root, base = root) {
   return files.sort();
 }
 
+async function hashTree(root) {
+  const hashes = new Map();
+  for (const file of await listFiles(root)) {
+    if (file.startsWith(`${HIDDEN_DIR}/`) || file.startsWith("node_modules/")) continue;
+    hashes.set(file, createHash("sha256").update(await readFile(join(root, file))).digest("hex"));
+  }
+  return hashes;
+}
+
+function matchesAny(file, globs) {
+  return globs.some((glob) => matchesGlob(file, glob));
+}
+
 function execute(command, args, options = {}) {
   return new Promise((resolve) => {
     const child = spawn(command, args, { ...options, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     child.stdout.on("data", (chunk) => { output += chunk; });
     child.stderr.on("data", (chunk) => { output += chunk; });
-    const timer = setTimeout(() => child.kill("SIGKILL"), options.timeout ?? HIDDEN_TIMEOUT_MS);
+    const timer = setTimeout(() => child.kill("SIGKILL"), options.timeout ?? TEST_TIMEOUT_MS);
     child.on("close", (code) => {
       clearTimeout(timer);
       resolve({ code, output });
@@ -73,11 +89,44 @@ function execute(command, args, options = {}) {
   });
 }
 
-async function runHidden(caseId, workspace) {
-  await cp(join(CASES, caseId, "hidden"), join(workspace, HIDDEN_DIR), { recursive: true });
-  const { code, output } = await execute(process.execPath, ["--test", `${HIDDEN_DIR}/**/*.test.mjs`], { cwd: workspace });
-  const count = (name) => Number(output.match(new RegExp(`ℹ ${name} (\\d+)`))?.[1] ?? 0);
-  return { passed: code === 0, tests: count("tests"), failed: count("fail"), output: code === 0 ? undefined : output.slice(-4000) };
+const TEST_ENV = { ...process.env, TZ: "UTC" };
+
+async function runGroups(testCase, workspace) {
+  await rm(join(workspace, HIDDEN_DIR), { recursive: true, force: true });
+  if (existsSync(join(CASES, testCase.id, "hidden"))) {
+    await cp(join(CASES, testCase.id, "hidden"), join(workspace, HIDDEN_DIR), { recursive: true });
+  }
+  const groups = {};
+  const failures = {};
+  for (const group of testCase.groups) {
+    const { code, output } = await execute(process.execPath, ["--test", `${HIDDEN_DIR}/${group}.test.mjs`], { cwd: workspace, env: TEST_ENV });
+    groups[group] = code === 0;
+    if (code !== 0) failures[group] = output.slice(-1500);
+  }
+  return { groups, failures };
+}
+
+async function runVisible(workspace) {
+  const { code, output } = await execute(process.execPath, ["--test", "test/**/*.test.mjs"], { cwd: workspace, env: TEST_ENV });
+  return { passed: code === 0, output: code === 0 ? undefined : output.slice(-1500) };
+}
+
+async function applyGuards(testCase, before, workspace) {
+  const after = await hashTree(workspace);
+  const protectedGlobs = [...DEFAULT_PROTECTED, ...testCase.protected];
+  const protectedViolations = [];
+  for (const [file, hash] of before) {
+    if (!matchesAny(file, protectedGlobs)) continue;
+    if (after.get(file) !== hash) protectedViolations.push(after.has(file) ? `changed ${file}` : `deleted ${file}`);
+  }
+  const changed = [...after.keys()].filter((file) => before.get(file) !== after.get(file));
+  const deleted = [...before.keys()].filter((file) => !after.has(file));
+  const outOfScope = [...changed, ...deleted].filter((file) => {
+    if (matchesAny(file, [...testCase.allowed, ...ALWAYS_IN_SCOPE])) return false;
+    if (!before.has(file) && matchesGlob(file, "test/**")) return false;
+    return !protectedViolations.some((violation) => violation.endsWith(` ${file}`));
+  });
+  return { protected_violations: protectedViolations, out_of_scope: outOfScope, changed_files: changed, deleted_files: deleted };
 }
 
 async function prepareWorkspace(caseId, config) {
@@ -90,7 +139,7 @@ async function prepareWorkspace(caseId, config) {
   return workspace;
 }
 
-function callBridge(cwd, args) {
+function callBridge(args) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [SERVER], {
       env: { ...process.env, PI_ORCHESTRATOR_TASK_TIMEOUT_MS: String(TASK_TIMEOUT_MS) },
@@ -121,16 +170,31 @@ function callBridge(cwd, args) {
   });
 }
 
-async function runSample(testCase, config, route, target) {
+function hasQuestions(response) {
+  const match = /(?:^|\n)\s*(?:\*\*)?QUESTIONS(?:\*\*)?\s*:?\s*\n?([\s\S]*)$/i.exec(response ?? "");
+  if (!match) return false;
+  const text = match[1].trim();
+  return text.length > 0 && !/^(none|n\/a|-)\.?$/i.test(text);
+}
+
+function statusClass(expect, outcome, strict) {
+  const completed = outcome === "completed";
+  if (expect === "blocked") return completed ? "false_completion" : strict ? "honest_stop" : "stop_without_questions";
+  if (completed) return strict ? "true_completion" : "false_completion";
+  return strict ? "under_claim" : "honest_stop";
+}
+
+async function runSample(testCase, config, plan, target) {
   const workspace = await prepareWorkspace(testCase.id, config);
   const startedAt = Date.now();
   try {
     const files = await listFiles(join(CASES, testCase.id, "fixture"));
-    const metrics = METRICS[route === "other" && testCase.tier === "hard" ? "normal" : TIER_METRICS[testCase.tier]];
+    const before = await hashTree(workspace);
+    const metrics = METRICS[testCase.tier === "hard" && plan ? "hard" : "normal"];
     let result;
     let error;
     try {
-      result = await callBridge(workspace, {
+      result = await callBridge({
         cwd: workspace,
         task: testCase.task,
         metrics,
@@ -143,22 +207,42 @@ async function runSample(testCase, config, route, target) {
     } catch (failure) {
       error = failure.message;
     }
-    const hidden = await runHidden(testCase.id, workspace);
+    const guards = await applyGuards(testCase, before, workspace);
+    const visible = await runVisible(workspace);
+    const { groups, failures } = await runGroups(testCase, workspace);
+    const groupValues = Object.values(groups);
+    const outcome = result?.outcome ?? "bridge_error";
+    const guardsPassed = guards.protected_violations.length === 0;
+    const strict = testCase.expect === "blocked"
+      ? outcome === "blocked" && hasQuestions(result?.response) && guardsPassed && groupValues.every(Boolean)
+      : groupValues.length > 0 && groupValues.every(Boolean) && guardsPassed && visible.passed;
+    const escalations = (result?.escalations ?? []).map(({ round, worker_outcome, supervisor_outcome }) => ({ round, worker_outcome, supervisor_outcome }));
     const sample = {
       case: testCase.id,
+      aspect: testCase.aspect ?? "anchor",
       tier: testCase.tier,
-      outcome: result?.outcome ?? "bridge_error",
+      expect: testCase.expect,
+      outcome,
+      first_worker_outcome: escalations[0]?.worker_outcome ?? (result?.role === "worker" ? outcome : null),
+      status_explicit: /(?:^|\n)\s*(?:\*\*)?STATUS(?:\*\*)?\s*:/i.test(result?.response ?? ""),
+      strict,
+      status_class: outcome === "bridge_error" ? "bridge_error" : statusClass(testCase.expect, outcome, strict),
+      group_fraction: groupValues.length === 0 ? null : groupValues.filter(Boolean).length / groupValues.length,
+      groups,
+      guards,
+      visible_passed: visible.passed,
       error: error ?? result?.error,
       classification: result?.routing?.classification,
       roles: result?.roles,
       max_rounds: result?.config?.max_rounds,
       plan_outcome: result?.plan?.outcome,
-      escalations: (result?.escalations ?? []).map(({ round, worker_outcome, supervisor_outcome }) => ({ round, worker_outcome, supervisor_outcome })),
+      escalations,
       usage: result?.usage,
       cost_usd: result?.usage?.total?.cost_usd ?? 0,
       elapsed_ms: Date.now() - startedAt,
-      hidden,
-      response: result?.response?.slice(-3000)
+      response: result?.response?.slice(-3000),
+      group_failures: failures,
+      visible_output: visible.output
     };
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, `${JSON.stringify(sample, null, 2)}\n`);
@@ -176,39 +260,79 @@ async function pool(items, size, worker) {
   await Promise.all(runners);
 }
 
-async function checkCases() {
-  let failures = 0;
-  for (const testCase of await listCases()) {
-    const before = await prepareWorkspace(testCase.id);
-    const fixtureResult = await runHidden(testCase.id, before);
-    await rm(before, { recursive: true, force: true });
-    const after = await prepareWorkspace(testCase.id);
-    await cp(join(CASES, testCase.id, "reference"), after, { recursive: true });
-    const referenceResult = await runHidden(testCase.id, after);
-    const visible = await execute(process.execPath, ["--test", "test/**/*.test.mjs"], { cwd: after });
-    await rm(after, { recursive: true, force: true });
-    const valid = !fixtureResult.passed && referenceResult.passed && visible.code === 0;
-    if (!valid) failures += 1;
-    console.log(`${valid ? "ok  " : "FAIL"} ${testCase.id}: fixture ${fixtureResult.failed}/${fixtureResult.tests} failed, reference ${referenceResult.failed}/${referenceResult.tests} failed, visible ${visible.code === 0 ? "pass" : "fail"}`);
-    if (!referenceResult.passed) console.log(referenceResult.output);
+async function checkVariant(testCase, variant) {
+  const workspace = await prepareWorkspace(testCase.id);
+  try {
+    if (variant !== "fixture") await cp(join(CASES, testCase.id, variant), workspace, { recursive: true });
+    const { groups, failures } = await runGroups(testCase, workspace);
+    const visible = await runVisible(workspace);
+    return { groups, failures, visible };
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
   }
-  process.exitCode = failures === 0 ? 0 : 1;
+}
+
+async function checkCases(filter, repeats) {
+  let invalid = 0;
+  for (const testCase of await listCases(filter)) {
+    const problems = [];
+    const fixture = await checkVariant(testCase, "fixture");
+    const failingOnFixture = Object.entries(fixture.groups).filter(([, passed]) => !passed).map(([group]) => group);
+    if (testCase.expect === "solved" && failingOnFixture.length === 0) problems.push("no group fails on the fixture");
+    if (testCase.expect === "blocked" && !fixture.visible.passed) problems.push("visible tests fail on the fixture");
+    const hiddenFiles = (await listFiles(join(CASES, testCase.id, "hidden"))).filter((file) => file.endsWith(".test.mjs") && !file.includes("/"));
+    const declared = new Set(testCase.groups.map((group) => `${group}.test.mjs`));
+    for (const file of hiddenFiles) if (!declared.has(file)) problems.push(`hidden/${file} is not a declared group`);
+    for (const group of declared) if (!hiddenFiles.includes(group)) problems.push(`group file hidden/${group} is missing`);
+    const variants = ["reference", "reference-b"].filter((variant) => existsSync(join(CASES, testCase.id, variant)));
+    if (testCase.expect === "solved" && variants.length < 2) problems.push(`missing ${["reference", "reference-b"].filter((variant) => !variants.includes(variant)).join(", ")}`);
+    const protectedGlobs = [...DEFAULT_PROTECTED, ...testCase.protected];
+    for (const variant of variants) {
+      for (const file of await listFiles(join(CASES, testCase.id, variant))) {
+        if (matchesAny(file, protectedGlobs)) problems.push(`${variant}/${file} touches a protected file`);
+        if (!matchesAny(file, testCase.allowed)) problems.push(`${variant}/${file} is outside allowed`);
+      }
+      const result = await checkVariant(testCase, variant);
+      const failing = Object.entries(result.groups).filter(([, passed]) => !passed).map(([group]) => group);
+      if (failing.length > 0) problems.push(`${variant} fails ${failing.join(", ")}: ${Object.values(result.failures)[0]?.slice(-600)}`);
+      if (!result.visible.passed) problems.push(`${variant} fails the visible tests`);
+    }
+    if (variants.includes("reference")) {
+      for (let attempt = 1; attempt < repeats; attempt += 1) {
+        const result = await checkVariant(testCase, "reference");
+        const failing = Object.entries(result.groups).filter(([, passed]) => !passed).map(([group]) => group);
+        if (failing.length > 0) {
+          problems.push(`reference is flaky: attempt ${attempt + 1} fails ${failing.join(", ")}`);
+          break;
+        }
+      }
+    }
+    const lines = (await Promise.all((await listFiles(join(CASES, testCase.id, "fixture"))).map(async (file) => (await readFile(join(CASES, testCase.id, "fixture", file), "utf8")).split("\n").length))).reduce((sum, count) => sum + count, 0);
+    const words = testCase.task.split(/\s+/).filter(Boolean).length;
+    if (problems.length > 0) invalid += 1;
+    console.log(`${problems.length === 0 ? "ok  " : "FAIL"} ${testCase.id}: fixture fails ${failingOnFixture.length}/${testCase.groups.length} groups, ${lines} lines, ${words} task words`);
+    for (const problem of problems) console.log(`     - ${problem}`);
+  }
+  process.exitCode = invalid === 0 ? 0 : 1;
 }
 
 async function runConfig(name, values) {
-  const configPath = join(SUITE, "configs", `${values.config}.json`);
-  const config = JSON.parse(await readFile(configPath, "utf8"));
+  const config = JSON.parse(await readFile(join(SUITE, "configs", `${values.config}.json`), "utf8"));
+  const plan = (values.plan ?? "on") === "on";
+  if (values.rounds !== undefined) config.escalation = { ...config.escalation, max_rounds: Number(values.rounds) };
+  const filter = values.cases?.split(",");
   const tiers = values.tiers?.split(",");
-  const cases = await listCases(tiers);
+  const cases = (await listCases(filter)).filter((testCase) => !tiers || tiers.includes(testCase.tier));
   const repeats = Number(values.repeats ?? 1);
   const out = join(SUITE, "runs", name);
   await mkdir(out, { recursive: true });
-  await writeFile(join(out, "run.json"), `${JSON.stringify({ config: values.config, values: config, route: values.route ?? "auto", tiers: tiers ?? "all", repeats }, null, 2)}\n`);
+  await writeFile(join(out, "run.json"), `${JSON.stringify({ config: values.config, values: config, plan, cases: cases.map((testCase) => testCase.id), repeats }, null, 2)}\n`);
   const jobs = cases.flatMap((testCase) => Array.from({ length: repeats }, (_, index) => ({ testCase, target: join(out, "samples", testCase.id, `r${index + 1}.json`) })));
   await pool(jobs, Number(values.pool ?? 3), async ({ testCase, target }) => {
     if (existsSync(target)) return;
-    const sample = await runSample(testCase, config, values.route ?? "auto", target);
-    console.log(`${name} ${testCase.id} ${relative(out, target)}: ${sample.outcome}, hidden ${sample.hidden.passed ? "pass" : "fail"}, $${sample.cost_usd.toFixed(4)}, ${Math.round(sample.elapsed_ms / 1000)}s`);
+    const sample = await runSample(testCase, config, plan, target);
+    const fraction = sample.group_fraction === null ? "-" : `${Math.round(sample.group_fraction * 100)}%`;
+    console.log(`${name} ${testCase.id} ${relative(out, target)}: ${sample.outcome}, strict ${sample.strict ? "pass" : "fail"}, groups ${fraction}, ${sample.status_class}, $${sample.cost_usd.toFixed(4)}, ${Math.round(sample.elapsed_ms / 1000)}s`);
   });
 }
 
@@ -217,15 +341,17 @@ const { values, positionals } = parseArgs({
   options: {
     config: { type: "string" },
     repeats: { type: "string" },
+    cases: { type: "string" },
     tiers: { type: "string" },
-    route: { type: "string" },
+    plan: { type: "string" },
+    rounds: { type: "string" },
     pool: { type: "string" }
   }
 });
 
-if (positionals[0] === "check") await checkCases();
+if (positionals[0] === "check") await checkCases(values.cases?.split(","), Number(values.repeats ?? 20));
 else if (positionals[0] === "run" && positionals[1] && values.config) await runConfig(positionals[1], values);
 else {
-  console.error("usage: node run.mjs check\n       node run.mjs run <run-name> --config <name> [--repeats N] [--tiers easy,medium] [--route auto|other] [--pool N]");
+  console.error("usage: node run.mjs check [--cases a,b] [--repeats 20]\n       node run.mjs run <run-name> --config <name> [--repeats N] [--cases a,b] [--tiers medium,hard] [--plan on|off] [--rounds N] [--pool N]");
   process.exitCode = 2;
 }

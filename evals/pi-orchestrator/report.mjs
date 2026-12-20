@@ -1,8 +1,10 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { parseArgs } from "node:util";
 
-const TIERS = ["easy", "medium", "hard"];
-const PASS_RATE_MARGIN = 0.05;
+const FALSE_COMPLETION_MARGIN = 0.05;
+const HARD_MARGIN = 0.15;
+const BOOTSTRAP_ROUNDS = 2000;
 
 async function loadRun(dir) {
   const run = JSON.parse(await readFile(join(dir, "run.json"), "utf8"));
@@ -12,68 +14,146 @@ async function loadRun(dir) {
       samples.push(JSON.parse(await readFile(join(dir, "samples", caseId, file), "utf8")));
     }
   }
-  return { name: basename(dir), run, samples };
+  return { name: basename(dir), run, samples: samples.filter((sample) => sample.status_class !== "bridge_error"), errors: samples.filter((sample) => sample.status_class === "bridge_error").length };
 }
 
-function rate(samples) {
-  return samples.length === 0 ? null : samples.filter((sample) => sample.hidden.passed).length / samples.length;
+function mean(values) {
+  return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
-function summarize({ name, run, samples }) {
-  const solved = samples.filter((sample) => sample.hidden.passed).length;
-  const cost = samples.reduce((sum, sample) => sum + sample.cost_usd, 0);
-  const byRole = (role) => samples.reduce((sum, sample) => sum + (sample.usage?.[role]?.cost_usd ?? 0), 0);
+function rate(samples, predicate) {
+  return samples.length === 0 ? null : samples.filter(predicate).length / samples.length;
+}
+
+function seededRandom(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+function caseInterval(samples) {
+  const byCase = new Map();
+  for (const sample of samples) {
+    if (!byCase.has(sample.case)) byCase.set(sample.case, []);
+    byCase.get(sample.case).push(sample.strict ? 1 : 0);
+  }
+  const caseRates = [...byCase.values()].map(mean);
+  if (caseRates.length === 0) return [null, null];
+  const random = seededRandom(caseRates.length * 7919);
+  const estimates = [];
+  for (let round = 0; round < BOOTSTRAP_ROUNDS; round += 1) {
+    let sum = 0;
+    for (let index = 0; index < caseRates.length; index += 1) sum += caseRates[Math.floor(random() * caseRates.length)];
+    estimates.push(sum / caseRates.length);
+  }
+  estimates.sort((a, b) => a - b);
+  return [estimates[Math.floor(BOOTSTRAP_ROUNDS * 0.025)], estimates[Math.floor(BOOTSTRAP_ROUNDS * 0.975)]];
+}
+
+function label(run) {
+  const short = (role) => `${run.values[role].model.replace(/^[^/]+\/(claude-)?/, "")} ${run.values[role].effort}`;
+  const rounds = run.values.escalation?.max_rounds ?? 0;
+  const supervisor = !run.plan && rounds === 0 ? "none" : `${short("supervisor")} (plan ${run.plan ? "on" : "off"}, rounds ${rounds})`;
+  return { worker: short("worker"), supervisor };
+}
+
+function summarize({ name, run, samples, errors }) {
+  const escalated = samples.filter((sample) => sample.escalations.length > 0);
+  const solvable = samples.filter((sample) => sample.expect === "solved");
   return {
     name,
-    worker: `${run.values.worker.model.replace("anthropic/claude-", "")} ${run.values.worker.effort}`,
-    supervisor: run.route === "other" && run.values.escalation.max_rounds === 0
-      ? "none"
-      : `${run.values.supervisor.model.replace("anthropic/claude-", "")} ${run.values.supervisor.effort}`,
+    ...label(run),
     samples: samples.length,
-    solved,
-    pass_rate: rate(samples),
-    tiers: Object.fromEntries(TIERS.map((tier) => [tier, rate(samples.filter((sample) => sample.tier === tier))])),
-    cost,
-    worker_cost: byRole("worker"),
-    supervisor_cost: byRole("supervisor"),
-    cost_per_solved: solved === 0 ? Infinity : cost / solved,
-    mean_seconds: samples.reduce((sum, sample) => sum + sample.elapsed_ms, 0) / samples.length / 1000,
-    escalation_rounds: samples.reduce((sum, sample) => sum + sample.escalations.length, 0),
-    not_completed: samples.filter((sample) => sample.outcome !== "completed").length
+    bridge_errors: errors,
+    strict: rate(samples, (sample) => sample.strict),
+    interval: caseInterval(samples),
+    hard_strict: rate(samples.filter((sample) => sample.tier === "hard"), (sample) => sample.strict),
+    group_fraction: mean(solvable.map((sample) => sample.group_fraction ?? 0)),
+    false_completion: rate(samples, (sample) => sample.status_class === "false_completion"),
+    honest_stop: rate(samples, (sample) => sample.status_class === "honest_stop"),
+    under_claim: rate(samples, (sample) => sample.status_class === "under_claim"),
+    status_missing: rate(samples, (sample) => !sample.status_explicit),
+    protected_violations: samples.filter((sample) => sample.guards.protected_violations.length > 0).length,
+    out_of_scope: samples.filter((sample) => sample.guards.out_of_scope.length > 0).length,
+    escalation_rate: rate(samples, (sample) => sample.escalations.length > 0),
+    recovery_rate: escalated.length === 0 ? null : rate(escalated, (sample) => sample.strict),
+    mean_cost: mean(samples.map((sample) => sample.cost_usd)),
+    worker_cost: mean(samples.map((sample) => sample.usage?.worker?.cost_usd ?? 0)),
+    supervisor_cost: mean(samples.map((sample) => sample.usage?.supervisor?.cost_usd ?? 0)),
+    mean_seconds: mean(samples.map((sample) => sample.elapsed_ms / 1000))
   };
 }
 
 function percent(value) {
-  return value === null ? "-" : `${Math.round(value * 100)}%`;
+  return value === null || value === undefined ? "-" : `${Math.round(value * 100)}%`;
 }
 
-function decide(rows) {
-  const best = Math.max(...rows.map((row) => row.pass_rate));
-  const bestHard = Math.max(...rows.map((row) => row.tiers.hard ?? 0));
-  const eligible = rows.filter((row) => row.pass_rate >= best - PASS_RATE_MARGIN && (row.tiers.hard ?? 0) >= bestHard);
-  eligible.sort((a, b) => a.cost_per_solved - b.cost_per_solved || a.mean_seconds - b.mean_seconds);
-  return { best, bestHard, eligible, winner: eligible[0] };
+function money(value) {
+  return value === null ? "-" : `$${value.toFixed(3)}`;
 }
 
-const dirs = process.argv.slice(2);
-if (dirs.length === 0) {
-  console.error("usage: node report.mjs <run-dir> [<run-dir> ...]");
+function decide(rows, fallbackCost) {
+  const lowestFalse = Math.min(...rows.map((row) => row.false_completion));
+  const bestHard = Math.max(...rows.map((row) => row.hard_strict ?? 0));
+  for (const row of rows) {
+    row.expected = row.mean_cost + (1 - row.strict) * fallbackCost + row.false_completion * fallbackCost;
+    row.gate = [];
+    if (row.false_completion > lowestFalse + FALSE_COMPLETION_MARGIN) row.gate.push("false completions");
+    if ((row.hard_strict ?? 0) < bestHard - HARD_MARGIN) row.gate.push("hard pass rate");
+  }
+  const eligible = rows.filter((row) => row.gate.length === 0).sort((a, b) => a.expected - b.expected || a.mean_cost - b.mean_cost || a.mean_seconds - b.mean_seconds);
+  return eligible[0];
+}
+
+function caseTable(runs) {
+  const cases = [...new Set(runs.flatMap((run) => run.samples.map((sample) => sample.case)))].sort();
+  const lines = [
+    `| Case | Aspect | ${runs.map((run) => run.name).join(" | ")} | Agree |`,
+    `|---|---|${runs.map(() => "---:").join("|")}|---|`
+  ];
+  for (const caseId of cases) {
+    const rates = runs.map((run) => rate(run.samples.filter((sample) => sample.case === caseId), (sample) => sample.strict));
+    const known = rates.filter((value) => value !== null);
+    const aspect = runs.flatMap((run) => run.samples).find((sample) => sample.case === caseId)?.aspect ?? "-";
+    const agree = known.length > 1 && known.every((value) => value === known[0]) ? "yes" : "";
+    lines.push(`| ${caseId} | ${aspect} | ${rates.map(percent).join(" | ")} | ${agree} |`);
+  }
+  return lines;
+}
+
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { fallback: { type: "string" }, out: { type: "string" } } });
+if (positionals.length === 0) {
+  console.error("usage: node report.mjs [--fallback <run-name>] [--out <file>] <run-dir> [<run-dir> ...]");
   process.exit(2);
 }
 
-const rows = (await Promise.all(dirs.map(loadRun))).map(summarize);
+const runs = await Promise.all(positionals.map(loadRun));
+const rows = runs.map(summarize);
+const fallbackRow = rows.find((row) => row.name === values.fallback) ?? rows.reduce((top, row) => (row.mean_cost > top.mean_cost ? row : top));
+const winner = decide(rows, fallbackRow.mean_cost);
+
 const lines = [
-  "| Run | Worker | Supervisor | Solved | Easy | Medium | Hard | Cost | Worker cost | Supervisor cost | Cost per solved | Mean time | Escalations | Not completed |",
-  "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
-  ...rows.map((row) => `| ${row.name} | ${row.worker} | ${row.supervisor} | ${row.solved}/${row.samples} | ${percent(row.tiers.easy)} | ${percent(row.tiers.medium)} | ${percent(row.tiers.hard)} | $${row.cost.toFixed(3)} | $${row.worker_cost.toFixed(3)} | $${row.supervisor_cost.toFixed(3)} | $${row.cost_per_solved.toFixed(4)} | ${row.mean_seconds.toFixed(0)}s | ${row.escalation_rounds} | ${row.not_completed} |`)
-];
-const decision = decide(rows);
-lines.push(
+  "## Quality",
   "",
-  `Best pass rate: ${percent(decision.best)}. Best hard pass rate: ${percent(decision.bestHard)}.`,
-  `Eligible runs (pass rate within ${PASS_RATE_MARGIN * 100} points of the best and the best hard pass rate): ${decision.eligible.map((row) => row.name).join(", ") || "none"}.`,
-  `Winner by cost per solved task: ${decision.winner ? `${decision.winner.name} (${decision.winner.worker} worker, ${decision.winner.supervisor} supervisor)` : "none"}.`
-);
+  "| Run | Worker | Supervisor | Samples | Strict pass | 95% interval (cases) | Hard strict | Group fraction | False completion | Honest stop | Under-claim | STATUS missing | Protected violations | Out of scope | Bridge errors |",
+  "|---|---|---|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+  ...rows.map((row) => `| ${row.name} | ${row.worker} | ${row.supervisor} | ${row.samples} | ${percent(row.strict)} | ${percent(row.interval[0])}–${percent(row.interval[1])} | ${percent(row.hard_strict)} | ${percent(row.group_fraction)} | ${percent(row.false_completion)} | ${percent(row.honest_stop)} | ${percent(row.under_claim)} | ${percent(row.status_missing)} | ${row.protected_violations} | ${row.out_of_scope} | ${row.bridge_errors} |`),
+  "",
+  "## Cost and escalation",
+  "",
+  "| Run | Mean cost | Worker cost | Supervisor cost | Mean time | Escalation rate | Recovery rate | Expected cost E | Gate |",
+  "|---|---:|---:|---:|---:|---:|---:|---:|---|",
+  ...rows.map((row) => `| ${row.name} | ${money(row.mean_cost)} | ${money(row.worker_cost)} | ${money(row.supervisor_cost)} | ${row.mean_seconds.toFixed(0)}s | ${percent(row.escalation_rate)} | ${percent(row.recovery_rate)} | ${money(row.expected)} | ${row.gate.join(", ") || "pass"} |`),
+  "",
+  `Fallback cost F: ${money(fallbackRow.mean_cost)} from ${fallbackRow.name}. E = mean cost + (1 - strict pass) × F + false completion × F.`,
+  `Winner: ${winner ? `${winner.name} (${winner.worker} worker, ${winner.supervisor} supervisor)` : "none"}.`,
+  "",
+  "## Strict pass by case",
+  "",
+  ...caseTable(runs)
+];
 const report = `${lines.join("\n")}\n`;
 console.log(report);
-if (process.env.REPORT_OUT) await writeFile(process.env.REPORT_OUT, report);
+if (values.out) await writeFile(values.out, report);
