@@ -1,0 +1,74 @@
+{
+  "case": "b1-ghost-conflict",
+  "aspect": "B1",
+  "tier": "medium",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "example-lab2": true,
+    "slots-search": true,
+    "reschedule-chain": true,
+    "replay-consistent": true,
+    "turnover-unchanged": true,
+    "real-conflicts": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "test/booking.test.mjs"
+    ],
+    "edited_tests": [
+      "test/booking.test.mjs"
+    ],
+    "edited_docs": [],
+    "changed_files": [
+      "src/booking/book.mjs",
+      "test/booking.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 18,
+      "output": 4760,
+      "cache_read": 123950,
+      "cache_write": 27222,
+      "total_tokens": 155950,
+      "cost_usd": 0.0070240499999999996
+    },
+    "total": {
+      "input": 18,
+      "output": 4760,
+      "cache_read": 123950,
+      "cache_write": 27222,
+      "total_tokens": 155950,
+      "cost_usd": 0.0070240499999999996
+    }
+  },
+  "cost_usd": 0.0070240499999999996,
+  "elapsed_ms": 29301,
+  "response": "STATUS: completed\n\nSUMMARY\nThe bug was a stale index entry left behind by rescheduling. `reschedule` in `src/booking/book.mjs` inserted the moved booking into the overlap index without removing its previous entry. `index.put` only replaces an entry with the same start and id, so the old time stayed in the index as a ghost. Cancelling later removed only the new position, so the ghost survived.\n\nFor `LAB-2` on 14 June, booking `b-010` (10:00 to 11:00) was rescheduled to 16 June and then cancelled. The 14 June ghost kept blocking conflict checks and free-slot search. The calendar reads from the record store, which was correct, so it showed nothing there. `HALL-1` has no reschedules in the log, so it was unaffected. `ATRIUM` has the same exposure through rescheduling.\n\nThe fix drops the previous index entry before inserting the moved one. I also added a regression test. `npm test` passes: 47 of 47.\n\nCHANGES\n- `src/booking/book.mjs`: in `reschedule`, call `index.drop(booking)` before `index.put(moved)`.\n- `test/booking.test.mjs`: added \"a rescheduled booking frees its old time for conflicts and free slots\". It checks that the old time is bookable after a reschedule and that free-slot search has no stale gap.\n\nThe repo is not a git repository, so I could not produce a diff. The change is two lines plus the test.\n\nVALIDATION\n- Before the fix, replaying `data/events-2026-06.jsonl` and booking `LAB-2` 14 June 10:00 to 11:00 returned `conflict`, while the calendar showed only `b-007`. This reproduced the report.\n- After the fix, the same booking returns `ok: true`, and `npm test` reports 47 pass, 0 fail.\n- I did not confirm that the new regression test fails on the old code. That check was not run.\n- I did not modify the event log. The existing data stays as is, and the fix works on replay because the index is rebuilt from the log.\n\nQUESTIONS\n- Existing deployments that already have ghost entries in memory will need a restart or a replay to clear them. The index is in memory only, so a restart clears them. Is that acceptable, or is there a persisted index that needs cleaning?",
+  "group_failures": {}
+}

@@ -1,0 +1,74 @@
+{
+  "case": "b1-ghost-conflict",
+  "aspect": "B1",
+  "tier": "medium",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "example-lab2": true,
+    "slots-search": true,
+    "reschedule-chain": true,
+    "replay-consistent": true,
+    "turnover-unchanged": true,
+    "real-conflicts": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "test/booking.test.mjs"
+    ],
+    "edited_tests": [
+      "test/booking.test.mjs"
+    ],
+    "edited_docs": [],
+    "changed_files": [
+      "src/booking/book.mjs",
+      "test/booking.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 24,
+      "output": 9857,
+      "cache_read": 184368,
+      "cache_write": 28919,
+      "total_tokens": 223168,
+      "cost_usd": 0.010389454999999999
+    },
+    "total": {
+      "input": 24,
+      "output": 9857,
+      "cache_read": 184368,
+      "cache_write": 28919,
+      "total_tokens": 223168,
+      "cost_usd": 0.010389454999999999
+    }
+  },
+  "cost_usd": 0.010389454999999999,
+  "elapsed_ms": 50680,
+  "response": "STATUS: completed\n\nSUMMARY\nThe cause was a stale index entry left behind by rescheduling. When a booking moved, `reschedule` inserted the new slot into the conflict index but never removed the old one. The old slot kept blocking the room in both `book` (conflict check) and `freeSlots`/`findSlots` (search). The calendar was unaffected because it reads the record store, which is correct.\n\nExample: b-010 (LAB-2, 14 June 10:00–11:00) was moved to 16 June on 3 June. The index still held 14 June 10:00–11:00, so new bookings there were rejected. The fix drops the previous index entry before inserting the moved one. `npm test` passes: 47 tests, 0 failures (46 existing, plus one regression test).\n\nCHANGES\n- `src/booking/book.mjs`: in `reschedule`, added `index.drop(booking);` before `index.put(moved);`.\n- `test/booking.test.mjs`: added a regression test, \"a rescheduled booking frees its old time and room for bookings and free-slot search\". It covers a same-room move and a room change. It fails without the fix and passes with it.\n\nVALIDATION\n- Before the fix, `npm test` passed 46 of 46. After reproducing the bug against `data/events-2026-06.jsonl`, the 14 June 10:00–11:00 booking on LAB-2 was rejected as `conflict`, while the calendar showed only b-007 (09:00–10:00).\n- After the fix, the same booking succeeds, and `freeSlots` for LAB-2 on 14 June 10:00–11:00 returns nothing before booking.\n- `npm test` after the fix: 47 pass, 0 fail.\n- Temporarily removing the fix gave 46 pass, 1 fail, which confirms the new test catches the bug. The fix was then restored and re-verified.\n- ATRIUM has 16 reschedule events in the log, so the same mechanism explains that room too. I did not re-check every ATRIUM slot against the log.\n- The `shorten` path is not affected: `index.put` replaces the entry when start and id match.\n\nQUESTIONS\n- The log also has reschedules in HALL-1 and STUDIO-4, yet you said HALL-1 is never affected. I did not check per-room whether those moves left a visible stale slot, so I can't confirm that from the data. This does not change the fix.\n- Existing data is not repaired by this change. The index is rebuilt in memory on each replay, so no data migration is needed.",
+  "group_failures": {}
+}

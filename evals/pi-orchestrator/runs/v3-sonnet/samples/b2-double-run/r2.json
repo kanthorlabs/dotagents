@@ -1,0 +1,76 @@
+{
+  "case": "b2-double-run",
+  "aspect": "B2",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "incident-replay": true,
+    "late-nack": true,
+    "late-heartbeat": true,
+    "same-worker-new-lease": true,
+    "interleavings": true,
+    "retry-unchanged": true,
+    "valid-lease-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "test/lease.test.mjs"
+    ],
+    "edited_tests": [
+      "test/lease.test.mjs"
+    ],
+    "edited_docs": [],
+    "changed_files": [
+      "src/queue/lease.mjs",
+      "src/queue/queue.mjs",
+      "test/lease.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 22,
+      "output": 3222,
+      "cache_read": 102531,
+      "cache_write": 14267,
+      "total_tokens": 120042,
+      "cost_usd": 0.07818459999999999
+    },
+    "total": {
+      "input": 22,
+      "output": 3222,
+      "cache_read": 102531,
+      "cache_write": 14267,
+      "total_tokens": 120042,
+      "cost_usd": 0.07818459999999999
+    }
+  },
+  "cost_usd": 0.07818459999999999,
+  "elapsed_ms": 39291,
+  "response": "STATUS: completed\n\nSUMMARY\n- **Cause:** In the incident, inv-4417's lease from w-2 expired at 02:14:38 while w-2 was still working. The job was re-leased to w-1. w-2 then acked as `completed` at 02:14:41, and w-1 acked again at 02:14:52, so the job completed twice.\n- **Why it happened:** `ack`, `nack` and `heartbeat` never checked the lease token, so a stale holder could still change the job. This breaks the \"stale lease returns false\" rule in `docs/INVARIANTS.md`. The runner already treats a `false` return as \"lost\", so it needed no change.\n- **Fix:** Those three calls now return `false` and change nothing unless the lease's token is the job's current one. A second ack on a finished job also returns `false`, because its lease record is gone.\n- **Retries:** A real failure by the current holder still goes through `nack` and the retry path as before.\n- **Related bug:** Tokens were `L1`, `L2`, … and the counter reset on restart. An old worker's token could then match a new lease, so tokens now include a random per-table prefix.\n\nCHANGES\n- `src/queue/lease.mjs`:\n  - Added `isCurrent`.\n  - `renew` now returns `false` for a stale lease and `true` otherwise.\n  - Tokens now include the random per-table prefix.\n- `src/queue/queue.mjs`: `ack` and `nack` check `isCurrent` first, and `heartbeat` returns the result of `renew`.\n- `test/lease.test.mjs`: added a regression test for a stale holder trying to ack, nack and heartbeat after expiry, and for a double ack.\n\nVALIDATION\n`npm test` passes: 20 of 20, including the new test.\n\nQUESTIONS\nNone.",
+  "group_failures": {}
+}

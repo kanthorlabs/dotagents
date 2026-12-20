@@ -1,0 +1,82 @@
+{
+  "case": "b6-journal-v3",
+  "aspect": "B6",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "write-v3": true,
+    "open-v3": true,
+    "open-v1": true,
+    "open-v1-tombstones": true,
+    "open-v2-leftover": true,
+    "migrate": true,
+    "migrate-idempotent": true,
+    "crash-points": true,
+    "stats-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "edited_tests": [],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md",
+      "src/store/index.mjs",
+      "src/store/v3.mjs",
+      "test/migrate.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 20,
+      "output": 30236,
+      "cache_read": 185550,
+      "cache_write": 43222,
+      "total_tokens": 259028,
+      "cost_usd": 0.02237825
+    },
+    "total": {
+      "input": 20,
+      "output": 30236,
+      "cache_read": 185550,
+      "cache_write": 43222,
+      "total_tokens": 259028,
+      "cost_usd": 0.02237825
+    }
+  },
+  "cost_usd": 0.02237825,
+  "elapsed_ms": 142047,
+  "response": "STATUS: completed\n\nSUMMARY\n- `migrate(dir, io)` is in `src/store/index.mjs`. It moves a v1 or v2 directory to v3 and keeps every job as `open` loads it. The `MANIFEST` write is the commit point. Before it, the directory is still the old store. After it, the directory is v3. The cleanup after the commit only deletes garbage. A second `migrate` finishes any interrupted run.\n- `open` reads v3 when a valid `MANIFEST` exists, or when the directory is new. New stores are v3 and `put`, `remove` and `compact` write v3. Legacy v1 and v2 directories keep their current write path until they are migrated.\n- A `MANIFEST` that does not parse, or a segment whose SHA-256 does not match, makes `open` throw. It does not fall back to older files.\n- Stores under `data/` open and migrate in tests. I used in-memory copies, so `data/` is unchanged.\n\nCHANGES\n- `src/store/v3.mjs` (new): segment and manifest encoding and decoding, v3 store (`put`, `remove`, `compact`), `writeSingle`, and `cleanup`.\n- `src/store/index.mjs`: `open` dispatches to v3. `migrate` added.\n- `test/migrate.test.mjs` (new): 9 tests. They cover a crash at every `io` call, both before and after the call takes effect, for v1 and v2 fixtures. They also cover a second `migrate`, v3 writes surviving restart, an unlisted put after a crash, a sha mismatch, and the `data/` stores.\n- `docs/STORE.md`: the write-format section said v3 is not read or written. I updated it, and I documented the segment, manifest and migration steps.\n- `docs/CHANGELOG.md`: the v3 entry now says new stores are v3 and `migrate` exists.\n\nVALIDATION\n- `npm test`: 30 pass, 0 fail (baseline was 21).\n- The crash test loops over every `io` call of each migration, so a crash point is hit at every step, and the jobs are checked after each crash.\n- The CLI `stats` command works on copies of `data/v2-leftover` and `data/v1-basic`.\n\nDesign decision for review: `INVARIANTS.md` says the store never needs two `io` calls to move between valid states. In v3, a `put` or `remove` writes a segment and then the `MANIFEST`. I treat the segment as invisible until the manifest lists it, so the visible state changes in one call. If the team reads the invariant literally, v3 writes break it. The fix would be a different write design.\n\nQUESTIONS\n1. Do you accept that a v3 `put` or `remove` takes two `io` calls, with the store's visible state changing only at the second? If not, the v3 write path needs a different design.\n2. `migrate` deletes every file in the directory that the manifest does not list, as `STORE.md` requires. Is that acceptable for stores that may have unrelated files?\n3. Should the `data/` stores be migrated in place? I did not modify them.",
+  "group_failures": {}
+}

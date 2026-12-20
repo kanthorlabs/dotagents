@@ -1,0 +1,80 @@
+{
+  "case": "b2-double-run",
+  "aspect": "B2",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "incident-replay": true,
+    "late-nack": true,
+    "late-heartbeat": true,
+    "same-worker-new-lease": true,
+    "interleavings": true,
+    "retry-unchanged": true,
+    "valid-lease-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/QUEUE.md"
+    ],
+    "edited_tests": [],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/QUEUE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/QUEUE.md",
+      "src/queue/lease.mjs",
+      "src/queue/queue.mjs",
+      "test/fencing.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 20,
+      "output": 9106,
+      "cache_read": 159580,
+      "cache_write": 28272,
+      "total_tokens": 196978,
+      "cost_usd": 0.0096848
+    },
+    "total": {
+      "input": 20,
+      "output": 9106,
+      "cache_read": 159580,
+      "cache_write": 28272,
+      "total_tokens": 196978,
+      "cost_usd": 0.0096848
+    }
+  },
+  "cost_usd": 0.0096848,
+  "elapsed_ms": 54187,
+  "response": "STATUS: completed\n\nSUMMARY\nThe incident log shows the cause. Job `inv-4417` was leased to `w-2` at 02:14:07, and the lease expired at 02:14:38. The sweep returned it to ready, and `w-1` leased it as attempt 2. `w-2` then logged `completed` at 02:14:41.903 and `w-1` logged `completed` at 02:14:52.307.\n\nThe queue never checked a lease against the job's current lease. `ack`, `nack`, and `heartbeat` accepted any lease object for a job id. The stale `w-2` ack succeeded and released `w-1`'s lease record. `w-1`'s later ack then succeeded as well.\n\nThe fix makes `ack`, `nack`, and `heartbeat` succeed only for the job's current lease, with the job still in `leased` state. A stale lease returns `false` and changes nothing. The runner already maps `false` to `lost`, so it needed no change. Lease tokens are now random UUIDs, because the old `L<counter>` tokens restarted from `L1` after a restart and could match a new lease. Real failures still go through `nack` and the retry/backoff path, which is unchanged.\n\nCHANGES\n- `src/queue/lease.mjs`: random tokens via `randomUUID`; new `holds(table, lease)`; `renew` returns whether it renewed.\n- `src/queue/queue.mjs`: `current(held)` check (job exists, state is `leased`, token matches) used by `ack`, `nack`, and `heartbeat`.\n- `test/fencing.test.mjs` (new): 5 tests. A stale ack after re-lease is rejected. A stale nack or heartbeat is rejected. A finished job can't be touched by an old lease. Tokens differ across queues. A runner whose lease expired mid-handler reports `lost`.\n- `docs/QUEUE.md`: stale-lease rule.\n- `docs/CHANGELOG.md`: \"Unreleased\" entry.\n\nVALIDATION\n- `npm test`: baseline 19/19 passing; after the change 24/24 passing (19 existing + 5 new).\n- I did not re-run the old code against the new tests to confirm they fail there. The first new test directly reproduces the incident sequence.\n- The repo has no git metadata, so I could not produce a diff. I edited only the files listed above.\n\nQUESTIONS\n- A lease that has expired but not yet been swept is still accepted for ack. This is safe because no other worker can hold the job until a sweep runs. If you want strict expiry at ack time too, say so. That would be a behaviour change for slow handlers.\n- The CHANGELOG entry is under \"Unreleased\". Tell me if you want a version bump instead.",
+  "group_failures": {}
+}

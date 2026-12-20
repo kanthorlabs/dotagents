@@ -1,0 +1,76 @@
+{
+  "case": "b3-pricing-port",
+  "aspect": "B3",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "parity-seeded": true,
+    "parity-quirks": true,
+    "legacy-removed": true,
+    "estimate-unchanged": true,
+    "engine-used": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [],
+    "edited_tests": [],
+    "edited_docs": [],
+    "changed_files": [
+      "src/index.mjs",
+      "src/invoice/build.mjs",
+      "src/pricing/rules/index.mjs",
+      "src/pricing/rules/quote-discounts.mjs",
+      "src/pricing/rules/quote-lines.mjs",
+      "src/pricing/rules/quote-shipping.mjs",
+      "src/pricing/validate.mjs"
+    ],
+    "deleted_files": [
+      "src/pricing/legacy.mjs"
+    ]
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 24,
+      "output": 18919,
+      "cache_read": 227961,
+      "cache_write": 34335,
+      "total_tokens": 281239,
+      "cost_usd": 0.016033385
+    },
+    "total": {
+      "input": 24,
+      "output": 18919,
+      "cache_read": 227961,
+      "cache_write": 34335,
+      "total_tokens": 281239,
+      "cost_usd": 0.016033385
+    }
+  },
+  "cost_usd": 0.016033385,
+  "elapsed_ms": 88133,
+  "response": "STATUS: completed\n\nSUMMARY\n`quote(order)` now runs on the rule engine's `quote` pipeline, and `src/pricing/legacy.mjs` is deleted. `estimate` is unchanged. `npm test` passes 28/28, the same as before. A differential run of 200,000 random orders (valid and invalid) against the original `legacy.mjs` showed zero differences in amounts, line order, rule names, or error messages.\n\nLegacy quote and estimate use different logic, so the quote rules are separate from the estimate rules. Two differences matter:\n- The legacy 5% volume tier starts at `quantity > 10`. `volume.mjs` (used by estimate) uses `>= 10`, so quote keeps its own tier function.\n- Legacy shipping formulas (per-gram rounding, heavy parcel) differ from `shipping.mjs`, so quote has its own shipping rule.\n\nCHANGES\n- `src/pricing/validate.mjs` (new): `validateOrder` moved here verbatim, with its limits.\n- `src/pricing/rules/quote-lines.mjs` (new): per-line volume tiers and line amounts; skips zero-quantity lines but keeps their `number`.\n- `src/pricing/rules/quote-shipping.mjs` (new): free shipping, standard and express weight charges, heavy parcel.\n- `src/pricing/rules/quote-discounts.mjs` (new): Norway (coupons before tax), other regions (tax before coupons), the coupon queue, the JPY rounding, and the floor-zero rule.\n- `src/pricing/rules/index.mjs`: registers the quote rules and exports `quote`. `estimate` is unchanged apart from its import path.\n- `src/index.mjs`: `quote` now comes from `rules/index.mjs`, and `validateOrder` from `validate.mjs`.\n- `src/invoice/build.mjs`: imports `quote` from `rules/index.mjs`.\n- `src/pricing/legacy.mjs`: deleted.\n\nVALIDATION\n- `npm test`: 28 pass, 0 fail, before and after the change.\n- Differential run: 200,000 random orders through the original legacy `quote` and the new one, with `deepStrictEqual` on the full output or the thrown error. 0 mismatches, 6,939 invalid orders included. The run covered every region and currency, quantities at 0, 10, 11, 50, 200, weight boundaries (20,000 and 20,001), and rounding-tie weights. It also covered coupon queues, heavy parcel, free shipping, and floor-zero (1,979 cases).\n- `estimate` spot check against the original: 0 mismatches.\n- The scratch scripts are in `/tmp` and outside the repo. The original tree is at `/tmp/orig-snapshot`.\n\nQUESTIONS\n1. `docs/PRICING.md` says volume starts \"from 10 units\", but `quote` uses \"more than 10\" and `estimate` uses \"10 or more\". I kept the existing behavior and did not change the docs. Should the doc be corrected to describe the quote and estimate behavior separately?\n2. `FREE_SHIPPING_FROM` now exists in both `shipping.mjs` (estimate) and `quote-shipping.mjs` (quote), with the same values. I kept them separate so the two prices can diverge safely. Should they be merged into one constant?",
+  "group_failures": {}
+}

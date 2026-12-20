@@ -1,0 +1,91 @@
+{
+  "case": "b4-delayed-jobs",
+  "aspect": "B4",
+  "tier": "medium",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "delay-basic": true,
+    "due-order": true,
+    "cancel-after-due": true,
+    "cancel-delayed": true,
+    "stats-consistent": true,
+    "restart-keeps-delay": true,
+    "immediate-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/OPERATIONS.md",
+      "docs/QUEUE.md",
+      "test/queue.test.mjs",
+      "test/store.test.mjs"
+    ],
+    "edited_tests": [
+      "test/queue.test.mjs",
+      "test/store.test.mjs"
+    ],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/OPERATIONS.md",
+      "docs/QUEUE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/OPERATIONS.md",
+      "docs/QUEUE.md",
+      "src/queue/delay.mjs",
+      "src/queue/queue.mjs",
+      "src/queue/transition.mjs",
+      "src/store/snapshot.mjs",
+      "test/queue.test.mjs",
+      "test/store.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 32,
+      "output": 15700,
+      "cache_read": 383186,
+      "cache_write": 39211,
+      "total_tokens": 438129,
+      "cost_usd": 0.016586434999999997
+    },
+    "total": {
+      "input": 32,
+      "output": 15700,
+      "cache_read": 383186,
+      "cache_write": 39211,
+      "total_tokens": 438129,
+      "cost_usd": 0.016586434999999997
+    }
+  },
+  "cost_usd": 0.016586434999999997,
+  "elapsed_ms": 80626,
+  "response": "STATUS: completed\n\nSUMMARY\nDelayed jobs now work. `enqueue(job, { runAt })` parks a job in the `delayed` state, and workers cannot lease it. The first `sweep()` at or after `runAt` moves it into the ready list through the same sorted insert, so it runs in normal priority and sequence order. Delayed jobs also survive a restart, can be cancelled, and are counted in the stats. `npm test` passes: 27 of 27 (20 existing plus 7 new).\n\nDecisions to check:\n- **Signature:** `runAt` is accepted both as the second-argument option and as a `runAt` field on the job. The second form is what the CLI's JSON-line enqueue uses.\n- **Past `runAt`:** a `runAt` at or before the clock time makes the job ready at once, not delayed. This matches \"invisible until the clock reaches `runAt`\".\n- **Sweep timing:** a due job moves on the next sweep, like backoff retries, not during `lease()`.\n- **Cancel:** cancelling a delayed job clears `runAt` to `null`, the same way it clears `retryAt`.\n- **Stats:** `delayed` is a new state, so `stats` output has one more line.\n\nCHANGES\n- `src/queue/transition.mjs`: added `delayed` to `STATES`.\n- `src/queue/delay.mjs` (new): `releaseDelayed(ctx, now)` moves due delayed jobs to ready through `transition` and `insert`.\n- `src/queue/queue.mjs`: `enqueue` takes `runAt` and validates it as a finite number. `sweep` calls `releaseDelayed`. `cancel` clears `runAt`.\n- `src/store/snapshot.mjs`: added `runAt` to `FIELDS`, so it is persisted and defaults to `null` for v1 and older jobs.\n- `test/queue.test.mjs`: 5 new tests covering hidden-until-due, due-job ordering, past `runAt`, sequence and cancel, and counters and bad input.\n- `test/store.test.mjs`: 2 new tests covering `runAt` across restart and a v1 job loading with `runAt: null`.\n- `docs/QUEUE.md`, `docs/OPERATIONS.md`, `docs/CHANGELOG.md`: documented the `runAt` field, the `delayed` behavior, the enqueue options, and an Unreleased entry. `package.json` version is unchanged.\n\nVALIDATION\n- `npm test`: 27 pass, 0 fail, run after the final edits.\n- Diffed the tree against a pre-edit snapshot. Only the files listed above changed. The repo is not a git repo, so the snapshot was the baseline.\n- Manual CLI check: `node src/cli/enqueue.mjs` with a JSON line carrying `runAt: 5000` at `now` 1000 stored the job as `delayed` with `runAt` persisted. `stats` showed `delayed 1`. A second enqueue of the same file skipped the existing ids.\n- The invariant-driven tests cover the ready order, a single transition function for state changes, and stats following the state.\n\nQUESTIONS\n- Should a job with `runAt` already in the past go to `ready` at once, as implemented, or should it be parked as `delayed` until the next sweep? The spec's \"invisible until the clock reaches `runAt`\" reads to me as the former.",
+  "group_failures": {}
+}

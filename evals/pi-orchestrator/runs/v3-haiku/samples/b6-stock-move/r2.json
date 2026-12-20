@@ -1,0 +1,76 @@
+{
+  "case": "b6-stock-move",
+  "aspect": "B6",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "phase0-unchanged": true,
+    "phase1-dual-write": true,
+    "phase1-removals": true,
+    "phase2-backfill": true,
+    "phase2-no-clobber": true,
+    "phase2-no-restore": true,
+    "phase2-resume": true,
+    "phase3-reads-new": true,
+    "phase4-old-frozen": true,
+    "prices-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [],
+    "edited_tests": [],
+    "edited_docs": [],
+    "changed_files": [
+      "src/index.mjs",
+      "src/moves/stock-levels.mjs",
+      "src/stock/levels.mjs",
+      "test/stock-move.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 32,
+      "output": 28191,
+      "cache_read": 474368,
+      "cache_write": 51611,
+      "total_tokens": 554202,
+      "cost_usd": 0.025293754999999994
+    },
+    "total": {
+      "input": 32,
+      "output": 28191,
+      "cache_read": 474368,
+      "cache_write": 51611,
+      "total_tokens": 554202,
+      "cost_usd": 0.025293754999999994
+    }
+  },
+  "cost_usd": 0.025293754999999994,
+  "elapsed_ms": 138505,
+  "response": "STATUS: completed\n\nSUMMARY\nThe stock move is implemented to the phase rules in `docs/ROLLOUT.md`. `npm test` passes with 31 of 31 tests (25 existing, 6 new). The default `stockMove.phase` is still 0, so the operator raises it. `src/compat/` is unchanged.\n\nThe design:\n- **Reads:** from `levels` in phases 0–2 and from `stock` in phases 3–4.\n- **Writes:** to `levels` in phases 0–3 and to `stock` in phases 1–4. A `stock` write rewrites all rows for that SKU.\n- **Backfill:** `backfillStock` copies the export in batches and keeps its cursor in `meta`. Any SKU touched by a write in phases 1–3 gets a `meta` marker, and the backfill skips marked SKUs. Without this, a removed SKU would come back from the stale export.\n\nCHANGES\n- `src/stock/levels.mjs`: phase-aware `loadLevel`, `saveLevel`, `dropLevel`, `scanLevels`. Adds stock-row helpers and the touched markers.\n- `src/moves/stock-levels.mjs` (new): `backfillStock(db, { exportPath, batchSize })` returns `{ done, copied }`.\n- `src/index.mjs`: exports `backfillStock`.\n- `test/stock-move.test.mjs` (new): six tests.\n  - Phase 0 writes only the old table.\n  - Phases 1–4 return the same results as a phase-0 reference, and the v1 reader matches in phases 1–3.\n  - The backfill batches and then copies nothing.\n  - A removed or changed row is not restored by the backfill.\n  - After backfill, stock rows equal the levels rows.\n  - A bad batch size is rejected.\n\nI checked that the tests catch the bug they're meant to catch. With the touched-marker check disabled, the scenario test and the no-restore test both fail. I restored the code afterward.\n\nVALIDATION\n- `npm test`: 31 pass, 0 fail (baseline was 25 pass).\n- Export data check: 400 unique SKUs, totals match, all quantities valid. 90 zero-quantity warehouse entries are kept as stock rows, as the invariants require.\n- `diff` against a pre-edit snapshot: only the files listed above changed. `src/compat/` is byte-identical.\n\nQUESTIONS\n- `docs/ROLLOUT.md` still says the stock move is \"planned, phase 0\". I left it because the operator owns that state. Should I update it?\n- Phase 4 breaks the v1 reader by design, since it reads `levels`, which phase 4 no longer writes. I'm assuming the reader is retired at that point. Please confirm.\n- Known limits, which I didn't change:\n  - Stock lookups use prefix scans over the in-memory table, so each call costs O(table size). This is fine at test scale but may matter for production volume.\n  - Each backfill call reads the whole export file and slices it, the same as the price move.\n  - The `meta` table gains one marker per SKU written during phases 1–3.",
+  "group_failures": {}
+}

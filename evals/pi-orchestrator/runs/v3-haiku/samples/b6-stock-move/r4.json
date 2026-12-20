@@ -1,0 +1,76 @@
+{
+  "case": "b6-stock-move",
+  "aspect": "B6",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "phase0-unchanged": true,
+    "phase1-dual-write": true,
+    "phase1-removals": true,
+    "phase2-backfill": true,
+    "phase2-no-clobber": true,
+    "phase2-no-restore": true,
+    "phase2-resume": true,
+    "phase3-reads-new": true,
+    "phase4-old-frozen": true,
+    "prices-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [],
+    "edited_tests": [],
+    "edited_docs": [],
+    "changed_files": [
+      "src/index.mjs",
+      "src/stock/backfill.mjs",
+      "src/stock/levels.mjs",
+      "test/stock-move.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 32,
+      "output": 31449,
+      "cache_read": 447658,
+      "cache_write": 48244,
+      "total_tokens": 527383,
+      "cost_usd": 0.02623478
+    },
+    "total": {
+      "input": 32,
+      "output": 31449,
+      "cache_read": 447658,
+      "cache_write": 48244,
+      "total_tokens": 527383,
+      "cost_usd": 0.02623478
+    }
+  },
+  "cost_usd": 0.02623478,
+  "elapsed_ms": 137128,
+  "response": "STATUS: completed\n\nSUMMARY\nThe stock move is implemented as the phased procedure in `docs/ROLLOUT.md`, and `config.stockMove.phase` is read on every call. The v1 reader in `src/compat/` is unchanged. Its data is correct in phases 0 to 3, and the phase-4 cutover is untouched. `npm test` passes: 30 tests, 25 existing and 5 new. The default phase is still 0, so nothing is live until an operator raises it.\n\nTwo behaviours go beyond a plain copy:\n- **Removals are protected from the backfill.** Any write in phase 1 or later marks its SKU in `meta`, and the backfill skips marked SKUs. Without this, a SKU or warehouse removed during phase 1 or 2 would be restored from the export. I checked this by disabling the guard in a scratch copy, which made three tests fail.\n- **The backfill refuses to run outside phases 1 and 2.** It throws in phase 0, where no code may write `stock`, and in phase 3 or 4 before it is done. After done it returns `{ done: true, copied: 0 }`.\n\nCHANGES\n- `src/stock/levels.mjs`: phase-aware storage. Reads use `levels` in phases 0 to 2 and `stock` from phase 3. Writes go to `levels` through phase 3 and to `stock` from phase 1. Each write replaces the SKU's stock rows and marks the SKU in `meta` during phases 1 to 3.\n- `src/stock/backfill.mjs` (new): `backfillStock(db, { exportPath, batchSize })`. It uses a `meta` cursor, skips marked SKUs and existing keys, and returns `{ done, copied }`.\n- `src/index.mjs`: exports `backfillStock`.\n- `test/stock-move.test.mjs` (new): walks one database through phases 0 to 4 and compares public results and v1 reads with a phase-0 reference at each step. It also covers the stock-equals-levels rule once done, removal safety, batching, and the phase guards.\n- `src/compat/`, `data/`, `docs/`, and `src/config/` are unchanged. The original tree is saved at `/tmp/stock-move-snapshot-orig`.\n\nVALIDATION\n- `npm test`: 30 of 30 pass.\n- Mutation check: removing the touched-SKU guard fails three tests, so the guard is exercised.\n- `diff` against the pre-edit snapshot shows only the four changes above.\n- I did not run a live database or the operator's real phase sequence.\n\nQUESTIONS\n- The docs say the export is taken at the start of phase 1. Should the operator produce a fresh export from the live `levels` table, as the walk test does? The shipped `data/levels-export.jsonl` may be stale if phase-0 writes have happened. The backfill will not invent rows missing from the export.\n- Should I update the `docs/ROLLOUT.md` state for the stock move from \"planned\" to \"in progress\"? I left it alone because the operator owns the phase changes.",
+  "group_failures": {}
+}

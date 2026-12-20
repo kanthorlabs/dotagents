@@ -1,0 +1,75 @@
+{
+  "case": "b2-double-run",
+  "aspect": "B2",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "incident-replay": true,
+    "late-nack": true,
+    "late-heartbeat": true,
+    "same-worker-new-lease": true,
+    "interleavings": true,
+    "retry-unchanged": true,
+    "valid-lease-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "test/lease.test.mjs"
+    ],
+    "edited_tests": [
+      "test/lease.test.mjs"
+    ],
+    "edited_docs": [],
+    "changed_files": [
+      "src/queue/queue.mjs",
+      "test/lease.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 14,
+      "output": 1999,
+      "cache_read": 48699,
+      "cache_write": 12012,
+      "total_tokens": 62724,
+      "cost_usd": 0.0549179
+    },
+    "total": {
+      "input": 14,
+      "output": 1999,
+      "cache_read": 48699,
+      "cache_write": 12012,
+      "total_tokens": 62724,
+      "cost_usd": 0.0549179
+    }
+  },
+  "cost_usd": 0.0549179,
+  "elapsed_ms": 20810,
+  "response": "The fix is in and `npm test` passes, 20 of 20.\n\n**Cause.** `ack`, `nack` and `heartbeat` in `src/queue/queue.mjs` never checked the lease token. In the incident, inv-4417 went like this:\n1. w-2 leased it, but its lease expired at 02:14:38 while it was still running.\n2. The sweep put the job back on the ready list and w-1 leased it.\n3. w-2 then finished and acked with its stale lease, which completed the job.\n4. w-1 acked a second time at 02:14:52, so the job completed twice. This contradicts the \"stale lease returns `false`\" rule in `docs/INVARIANTS.md`.\n\n**Fix.** A new `current(held)` check accepts an operation only if the lease's token matches the job's current lease record and the job is still `leased`. `ack`, `nack` and `heartbeat` use it and return `false`, changing nothing, otherwise. That also blocks a double ack by the same worker, and a stale `heartbeat` can no longer overwrite the new holder's lease. Real failures still go through `nack` with the live lease, so retries work as before.\n\nI also added a regression test for this in `test/lease.test.mjs`.\n\nSTATUS: completed\n\nSUMMARY\nStale or duplicate lease holders could ack, nack or renew a job. They are now rejected by a token check.\n\nCHANGES\n- `src/queue/queue.mjs`: added the `current()` check and applied it in `ack`, `nack` and `heartbeat`.\n- `test/lease.test.mjs`: added a stale-lease regression test.\n\nVALIDATION\n`npm test`: 20 tests pass, 0 fail.\n\nQUESTIONS\nNone.",
+  "group_failures": {}
+}
