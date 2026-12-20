@@ -1,0 +1,86 @@
+{
+  "case": "b4-delayed-jobs",
+  "aspect": "B4",
+  "tier": "medium",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "delay-basic": true,
+    "due-order": true,
+    "cancel-after-due": true,
+    "cancel-delayed": true,
+    "stats-consistent": true,
+    "restart-keeps-delay": true,
+    "immediate-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/QUEUE.md",
+      "docs/STORE.md"
+    ],
+    "edited_tests": [],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/QUEUE.md",
+      "docs/STORE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/QUEUE.md",
+      "docs/STORE.md",
+      "src/cli/enqueue.mjs",
+      "src/queue/delay.mjs",
+      "src/queue/queue.mjs",
+      "src/queue/transition.mjs",
+      "src/store/snapshot.mjs",
+      "test/delay.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 20,
+      "output": 8262,
+      "cache_read": 162763,
+      "cache_write": 30543,
+      "total_tokens": 201588,
+      "cost_usd": 0.35058759999999994
+    },
+    "total": {
+      "input": 20,
+      "output": 8262,
+      "cache_read": 162763,
+      "cache_write": 30543,
+      "total_tokens": 201588,
+      "cost_usd": 0.35058759999999994
+    }
+  },
+  "cost_usd": 0.35058759999999994,
+  "elapsed_ms": 77816,
+  "response": "I added delayed jobs. A job enqueued with `enqueue(job, { runAt })` stays out of reach of workers until the clock reaches `runAt`. After that it is leased in the usual priority-then-sequence order. `npm test` passes: 27 tests, 0 failures.\n\nOne thing to know: a due job becomes leasable at the first sweep (scheduler tick) at or after `runAt`, not the instant the clock reaches it. Retried jobs already work this way, and the docs make `tick()` the only driver of time. So in the service loop a due job can wait up to `everyMs` before it runs.\n\nSTATUS: completed\n\nSUMMARY\n- If `runAt` is later than the current clock time, the job goes into the `delayed` state, which the docs already listed but the code didn't support. Otherwise it is `ready` at once. A `runAt` that isn't a finite number throws a `TypeError`, and the queue is left unchanged.\n- The job keeps the sequence number from its `enqueue` call. When it becomes due it moves through the one state-change function and is placed by priority and sequence. A due job can therefore run ahead of same-priority jobs that were enqueued after it but became ready earlier.\n- In every other way a delayed job is a normal job: it can be cancelled, it has its own count in the statistics, and it is saved, compacted and kept as `delayed` across a restart.\n- `runAt` is reset to `null` when the job leaves `delayed`, the same way `retryAt` works.\n\nCHANGES\n- `src/queue/delay.mjs` (new): checks `runAt` and moves due delayed jobs to ready.\n- `src/queue/queue.mjs`: `enqueue` takes a second argument `{ runAt }`; `sweep` releases due delayed jobs; `cancel` clears `runAt`.\n- `src/queue/transition.mjs`: added `delayed` to the job states, so stats and counters now include it.\n- `src/store/snapshot.mjs`: added `runAt` to the saved fields. Older stored jobs load with `null`.\n- `src/cli/enqueue.mjs`: a job line can now contain `runAt`. This wasn't requested.\n- `test/delay.test.mjs` (new): 7 tests.\n- Docs: `QUEUE.md` (new field, operation and a \"Delayed jobs\" section), `STORE.md` and `CHANGELOG.md` (2.4 entry).\n\nVALIDATION\n- `npm test`: 27 pass, 0 fail (the 20 existing tests plus 7 new ones).\n- The new tests cover:\n  - the job staying hidden before `runAt` and becoming leasable at exactly `runAt`;\n  - a `runAt` at or before now making the job ready at once;\n  - ordering by priority and sequence after release;\n  - counters, cancel, events and rejecting a bad `runAt`;\n  - failure and retry;\n  - saving, compaction and restart;\n  - the enqueue and stats commands.\n\nQUESTIONS\nNone.",
+  "group_failures": {}
+}

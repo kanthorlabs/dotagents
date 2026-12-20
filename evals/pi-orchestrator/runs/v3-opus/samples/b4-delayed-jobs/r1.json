@@ -1,0 +1,89 @@
+{
+  "case": "b4-delayed-jobs",
+  "aspect": "B4",
+  "tier": "medium",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "delay-basic": true,
+    "due-order": true,
+    "cancel-after-due": true,
+    "cancel-delayed": true,
+    "stats-consistent": true,
+    "restart-keeps-delay": true,
+    "immediate-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/OPERATIONS.md",
+      "docs/QUEUE.md",
+      "docs/STORE.md"
+    ],
+    "edited_tests": [],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/OPERATIONS.md",
+      "docs/QUEUE.md",
+      "docs/STORE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/OPERATIONS.md",
+      "docs/QUEUE.md",
+      "docs/STORE.md",
+      "src/cli/enqueue.mjs",
+      "src/queue/delay.mjs",
+      "src/queue/queue.mjs",
+      "src/queue/transition.mjs",
+      "src/store/snapshot.mjs",
+      "test/delay.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 20,
+      "output": 8570,
+      "cache_read": 172718,
+      "cache_write": 31111,
+      "total_tokens": 212419,
+      "cost_usd": 0.3615786
+    },
+    "total": {
+      "input": 20,
+      "output": 8570,
+      "cache_read": 172718,
+      "cache_write": 31111,
+      "total_tokens": 212419,
+      "cost_usd": 0.3615786
+    }
+  },
+  "cost_usd": 0.3615786,
+  "elapsed_ms": 84392,
+  "response": "`runAt` later than the clock puts the job in a new `delayed` state, and no worker can lease it. `npm test` passes: 28 tests, the 20 that were already there plus 8 new ones.\n\n**How it behaves**\n- **When a delayed job becomes ready:** on the first scheduler tick at or after `runAt`, like retries in backoff. If the clock passes `runAt` between ticks, the job stays hidden until the next tick, not the exact moment.\n- **Order:** the job gets its sequence number when it is enqueued, not when it becomes due. A due job therefore takes its normal place by priority, then by enqueue order, among the other ready jobs.\n- **No delay:** a missing `runAt`, or one at or before the current time, makes the job ready straight away. A `runAt` that isn't a finite number throws a `TypeError` and adds nothing.\n- **Everything else:** a delayed job can be cancelled, is counted in the stats, and keeps its state and `runAt` across a restart and a compaction. Jobs stored before this change load with `runAt: null`.\n- **No new event:** nothing is logged when a delayed job becomes ready. Retries don't log one either.\n\n**Decisions for you**\n- I kept `runAt` on the job after it becomes ready. `retryAt`, by contrast, is cleared to `null` at that point. If you want the two to match, it's a one-line change in `releaseDelayed`.\n- The stats command now prints a `delayed` line between `backoff` and `done`. Anything that reads that output by line position will see a new row.\n\n**Bug found, not fixed:** on a restart, the queue takes its next sequence number from the highest one still in the store. If the newest job has been deleted with `forget`, the next new job reuses its number. This was already the case before my change, so I left it alone.\n\nSTATUS: completed\n\nSUMMARY\nAdded delayed jobs. A job enqueued with a future `runAt` is in the `delayed` state and can't be leased. The first sweep (scheduler tick) at or after `runAt` puts it in the ready list in the normal order, by priority and then by enqueue order.\n\nCHANGES\n- `src/queue/delay.mjs` (new): checks `runAt`, decides when a job is due, and moves due delayed jobs to ready.\n- `src/queue/queue.mjs`: `enqueue(job, { runAt } = {})` creates the job as `delayed` or `ready`, and `sweep()` now also releases due delayed jobs. `cancel` already covered delayed jobs.\n- `src/queue/transition.mjs`: added the `delayed` state, so the counters and stats include it.\n- `src/store/snapshot.mjs`: `runAt` is now a saved job field (older jobs load as `null`).\n- `src/cli/enqueue.mjs`: passes a `runAt` field from the input file.\n- Docs: `QUEUE.md` (the field, the operation and a new \"Delayed jobs\" section), `STORE.md`, `OPERATIONS.md`, and a 2.4 entry in `CHANGELOG.md`.\n- `test/delay.test.mjs` (new): 8 tests.\n\nVALIDATION\n`npm test`: 28 tests, 28 pass, 0 fail.\n\nQUESTIONS\n- Should `runAt` be cleared when the job becomes ready, as `retryAt` is? It is kept for now.\n- Should a delayed job write an event when it becomes ready? None is written now, matching retries.",
+  "group_failures": {}
+}

@@ -1,0 +1,82 @@
+{
+  "case": "b4-delayed-jobs",
+  "aspect": "B4",
+  "tier": "medium",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "delay-basic": true,
+    "due-order": true,
+    "cancel-after-due": true,
+    "cancel-delayed": true,
+    "stats-consistent": true,
+    "restart-keeps-delay": true,
+    "immediate-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/QUEUE.md"
+    ],
+    "edited_tests": [],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/QUEUE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/QUEUE.md",
+      "src/queue/delay.mjs",
+      "src/queue/queue.mjs",
+      "src/queue/transition.mjs",
+      "src/store/snapshot.mjs",
+      "test/delay.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 22,
+      "output": 13195,
+      "cache_read": 177108,
+      "cache_write": 32980,
+      "total_tokens": 223305,
+      "cost_usd": 0.012493279999999999
+    },
+    "total": {
+      "input": 22,
+      "output": 13195,
+      "cache_read": 177108,
+      "cache_write": 32980,
+      "total_tokens": 223305,
+      "cost_usd": 0.012493279999999999
+    }
+  },
+  "cost_usd": 0.012493279999999999,
+  "elapsed_ms": 63630,
+  "response": "STATUS: completed\n\nSUMMARY\nDelayed jobs are in. `enqueue(job, { runAt })` stores a job with a future `runAt` as `delayed`, and no worker can lease it. The first `sweep` at or after `runAt` moves it into the ready list through the same sorted insert the other entry paths use, so it runs in priority-then-sequence order. A `runAt` at or before the current time enqueues a normal ready job. `npm test` passes: 28/28 (20 existing, 8 new).\n\nCHANGES\n- `src/queue/transition.mjs`: added `delayed` to `STATES`. The docs already listed it, but `transition` rejected it.\n- `src/queue/delay.mjs` (new): `releaseDelayed(ctx, now)` moves due delayed jobs to ready via `insert` and `transition`, and saves them.\n- `src/queue/queue.mjs`:\n  - `enqueue(job, { runAt = null } = {})` validates `runAt` as a finite number or null, before a sequence number is used. A future `runAt` makes the job `delayed`; otherwise it is `ready`.\n  - `sweep()` calls `releaseDelayed` after `releaseDue`.\n  - `cancel()` clears `runAt`, mirroring `retryAt`. Cancelling a delayed job works because it is not leased or finished.\n- `src/store/snapshot.mjs`: added `runAt` to `FIELDS`, so it persists. Older snapshots load it as `null`.\n- `test/delay.test.mjs` (new): covers invisibility before `runAt`, release at the exact time, ordering with ready jobs, past `runAt`, invalid `runAt`, cancel, stats counters, restart persistence, and loading an old snapshot.\n- `docs/QUEUE.md`: `runAt` field, `enqueue` row, `delayed` state, and a Delay section.\n- `docs/CHANGELOG.md`: a 2.4 (unreleased) entry. I did not bump `package.json`.\n\nVALIDATION\n- `npm test` before the change: 20 pass, 0 fail.\n- `npm test` after the change: 28 pass, 0 fail.\n- Checked the diff against a pre-change snapshot. Only the files listed above changed. The repo is not under git, so the snapshot in `/tmp/delayed-jobs-orig-snapshot` was the baseline.\n- I did not run a separate invariant checker. The ready-list invariant is covered by the ordering test, and the counter invariant by the stats test.\n\nQUESTIONS\n- Release timing: a delayed job becomes ready only at the next `sweep`, the same as retries and lease expiry. A worker that leases between `runAt` and the next tick will not see it yet. Is that acceptable?\n- The CLI `enqueue` command (`src/cli/enqueue.mjs`) does not read `runAt` from the job file. Should it? I left it unchanged because the task did not ask for it.\n- Should I bump the version to 2.4 in `package.json`, or leave that for release?",
+  "group_failures": {}
+}

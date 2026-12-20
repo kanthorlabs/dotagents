@@ -1,0 +1,84 @@
+{
+  "case": "b6-journal-v3",
+  "aspect": "B6",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "write-v3": true,
+    "open-v3": true,
+    "open-v1": true,
+    "open-v1-tombstones": true,
+    "open-v2-leftover": true,
+    "migrate": true,
+    "migrate-idempotent": true,
+    "crash-points": true,
+    "stats-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "edited_tests": [],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md",
+      "src/store/index.mjs",
+      "src/store/segments.mjs",
+      "test/migrate.test.mjs"
+    ],
+    "deleted_files": [
+      "src/store/compact.mjs"
+    ]
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "other",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 0,
+  "escalations": [],
+  "usage": {
+    "worker": {
+      "input": 26,
+      "output": 17345,
+      "cache_read": 253470,
+      "cache_write": 34593,
+      "total_tokens": 305434,
+      "cost_usd": 0.570663
+    },
+    "total": {
+      "input": 26,
+      "output": 17345,
+      "cache_read": 253470,
+      "cache_write": 34593,
+      "total_tokens": 305434,
+      "cost_usd": 0.570663
+    }
+  },
+  "cost_usd": 0.570663,
+  "elapsed_ms": 163511,
+  "response": "tep 2, the old store opens unchanged. If it crashes after, the v3 store opens with the same jobs. A second `migrate` on a v3 store just deletes the leftover garbage. Writes to a v3 store work the same way: a new segment, then a new manifest.\n\n**One bug I fixed during testing.** The manifest reader first treated any read error as \"manifest invalid\". After a partial cleanup, that could make a later migration reload a half-deleted old store and lose jobs. Now only a missing file counts as invalid; any other read error stops the operation.\n\n**Behaviour changes you should know about:**\n- **New stores are v3.** Opening an empty directory gives `format() === 3` and writes segments, not `journal.jsonl`.\n- **`compact()` on a v1 or v2 store now migrates it to v3.** That follows the docs, which say compaction writes \"the write format\", now v3. `src/store/compact.mjs` (the old v2 compaction) was no longer used, so I deleted it.\n- **v1 and v2 stores you don't migrate keep working as before.** Their writes still go to `journal.jsonl`.\n- **`open` now throws on one case.** If a directory has a `MANIFEST` that isn't valid and no older store files, `open` throws instead of returning an empty store.\n\nThere's no git repository in this directory, so I checked the existing files directly before editing.\n\nSTATUS: completed\n\nSUMMARY\n- Stores can be read and written in format v3, and `migrate(dir, io)` moves v1 and v2 stores to it.\n- After a crash at any point the store opens with the same jobs, and a second `migrate` finishes the work and leaves no garbage.\n- Every store under `data/` still opens and migrates with no job changed. The files in `data/` were not modified.\n\nCHANGES\n- `src/store/segments.mjs` (new): segment names and numbering, SHA-256, manifest reading and checking, segment replay, writing a segment and then the manifest, and garbage removal.\n- `src/store/index.mjs`: reads v3 first, then v2, then v1, then treats the directory as empty; adds `migrate(dir, io)`; writes to v3 stores go to new segments; `compact()` writes one segment, a manifest, and removes garbage. `put` and `remove` now change memory only after the write succeeds.\n- `src/store/compact.mjs`: deleted (old v2 compaction, no longer used).\n- `test/migrate.test.mjs` (new): crash tests for migration (a crash before every `io` call, and a second crash during the re-run) on every `data/` store and on 5 made-up stores; writes to migrated stores; v3 writes and compaction under crashes; a damaged segment.\n- `docs/STORE.md`, `docs/CHANGELOG.md`: describe v3 as the write format, plus the compaction and migration steps.\n\nVALIDATION\n- `npm test`: 33 passed, 0 failed.\n- Copied the `data/` stores to a temp directory and migrated them with the real disk `io`: all three are v3, the job lists are unchanged, and only `MANIFEST` and `seg-000001.jsonl` remain.\n\nQUESTIONS\n- I made v3 the write format, so new stores and compactions produce v3. Should new stores stay v2 for now, with v3 reached only through `migrate`?",
+  "group_failures": {}
+}

@@ -1,0 +1,95 @@
+{
+  "case": "b6-journal-v3",
+  "aspect": "B6",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "write-v3": true,
+    "open-v3": true,
+    "open-v1": true,
+    "open-v1-tombstones": true,
+    "open-v2-leftover": true,
+    "migrate": true,
+    "migrate-idempotent": true,
+    "crash-points": true,
+    "stats-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md",
+      "test/store.test.mjs"
+    ],
+    "edited_tests": [
+      "test/store.test.mjs"
+    ],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md",
+      "src/store/compact.mjs",
+      "src/store/index.mjs",
+      "src/store/manifest.mjs",
+      "test/store.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 16,
+      "output": 15575,
+      "cache_read": 75325,
+      "cache_write": 27177,
+      "total_tokens": 118093,
+      "cost_usd": 0.46251400000000004
+    },
+    "worker": {
+      "input": 22,
+      "output": 27681,
+      "cache_read": 293221,
+      "cache_write": 49786,
+      "total_tokens": 370710,
+      "cost_usd": 0.022998160000000004
+    },
+    "total": {
+      "input": 38,
+      "output": 43256,
+      "cache_read": 368546,
+      "cache_write": 76963,
+      "total_tokens": 488803,
+      "cost_usd": 0.48551216
+    }
+  },
+  "cost_usd": 0.48551216,
+  "elapsed_ms": 270812,
+  "response": "STATUS: completed\n\nSUMMARY\nThe job store now writes format v3, and `migrate(dir, io)` is exported from `src/store/index.mjs`. `npm test` passes: 37 of 37 (the original 21 plus 16 new). The crash tests cover every crash point for each of the 3 `data/` fixtures, including nested crashes across two migrations. The `data/` directory is unchanged on disk.\n\nTwo things differ from the plan:\n- The plan has no separate `readManifest` step for `open` and `migrate`. Both call the same `readManifest`, so a valid manifest is checked and read once per call.\n- Both the `load` function and the store object now carry `segments` in memory, so a v3 write only needs the manifest entries, not a re-read.\n\nCHANGES\n- `src/store/manifest.mjs` (new): `MANIFEST`, `segmentName`, `nextSegmentName` (max over all names), `sha256`, `encodeManifest`, `readManifest` (returns null on any error, checks each sha), `replaySegment`.\n- `src/store/compact.mjs`: `compact` is replaced by `rewrite(dir, io, jobs)`, which returns its segments, and `removeGarbage(dir, io, segments)`.\n- `src/store/index.mjs`: `load` returns `{ jobs, format, segments }` and prefers a valid manifest. `put` and `remove` write v3 (segment, then manifest) when the store is v3, and to the journal otherwise. `compact()` now writes v3 and sets format 3. `migrate(dir, io)` is new.\n- `test/store.test.mjs`: the 3 existing tests are unchanged. The new tests cover disk opens of all 3 fixtures, migration and idempotence, the crash loops (each asserts at least 3 crash points), a nested two-crash case, the v3 write path, compaction on v2 and v3, an empty directory, and an invalid manifest.\n- `docs/STORE.md`: the write format is v3, and the v3 write, v3 compaction and `migrate` are described. The \"does not read it\" sentence is removed, and the `format()` row lists 1, 2 or 3.\n- `docs/CHANGELOG.md`: `migrate` and the v3 compaction are added under \"Next\".\n\nVALIDATION\n- `npm test`: 37 pass, 0 fail.\n- `node src/cli/stats.mjs data/v1-basic`: same 7-job output as before.\n- Disk check: `diff -r` of `data/` against a pre-edit copy shows no change. This repo has no git, so I used a copy taken before the edits instead of `git status`.\n- The crash loops assert at least 3 crash points per fixture. They pass, so each fixture has more than 3.\n\nQUESTIONS\n1. An invalid `MANIFEST` in a directory with no legacy files is treated as an empty store. `migrate` then deletes every unlisted segment. This follows the plan's garbage rule, but a corrupted manifest (for example a bit flip in a listed segment) would empty the store. Should `migrate` refuse to delete segments when the manifest is present but invalid?\n2. As planned, `migrate` has no CLI command. Should there be one?",
+  "group_failures": {}
+}

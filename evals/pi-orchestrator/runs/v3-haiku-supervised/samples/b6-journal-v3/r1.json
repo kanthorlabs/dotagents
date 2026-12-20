@@ -1,0 +1,94 @@
+{
+  "case": "b6-journal-v3",
+  "aspect": "B6",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "write-v3": true,
+    "open-v3": true,
+    "open-v1": true,
+    "open-v1-tombstones": true,
+    "open-v2-leftover": true,
+    "migrate": true,
+    "migrate-idempotent": true,
+    "crash-points": true,
+    "stats-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "edited_tests": [],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md",
+      "src/store/index.mjs",
+      "src/store/manifest.mjs",
+      "src/store/segments.mjs",
+      "test/migrate.test.mjs"
+    ],
+    "deleted_files": [
+      "src/store/compact.mjs"
+    ]
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 18,
+      "output": 17509,
+      "cache_read": 95033,
+      "cache_write": 32153,
+      "total_tokens": 144713,
+      "cost_usd": 0.5300236
+    },
+    "worker": {
+      "input": 34,
+      "output": 36358,
+      "cache_read": 629492,
+      "cache_write": 60037,
+      "total_tokens": 725921,
+      "cost_usd": 0.031981945
+    },
+    "total": {
+      "input": 52,
+      "output": 53867,
+      "cache_read": 724525,
+      "cache_write": 92190,
+      "total_tokens": 870634,
+      "cost_usd": 0.562005545
+    }
+  },
+  "cost_usd": 0.562005545,
+  "elapsed_ms": 333220,
+  "response": "and reads v1, v2 and v3. `migrate(dir, io)` is in `src/store/index.mjs`. Its single commit point is the rename of `MANIFEST.tmp` to `MANIFEST`. Before that rename it changes no legacy file, and running it again finishes the work. All 21 existing tests still pass, and 24 new tests pass. Each of the three `data/` stores opens with the expected job count (7, 5, 7), and `data/` is unchanged (checksums match). I also ran a scratch test that broke the write path so writes went to the journal: 7 of the new tests failed, so they catch that bug.\n\nBehaviour changes to be aware of:\n- An empty directory, and any `compact()`, now produce v3. v1 and v2 stores keep appending to `journal.jsonl` until they are compacted or migrated.\n- `src/store/compact.mjs` is deleted. Its only caller was `index.mjs`.\n\nCHANGES\n- `src/store/manifest.mjs` (new): `readManifest` checks the MANIFEST format, the segment names, and each SHA-256 against the segment text. `commitManifest` writes `MANIFEST.tmp`, then renames it. Also `nextSegmentName` and `sha256`.\n- `src/store/segments.mjs` (new): `appendSegment`, `removeGarbage` and `rewrite`.\n- `src/store/index.mjs`: `open` detects the format in the order the plan gives. Writes go to a new segment when the store is v3. `compact()` rewrites to v3. `migrate` is new.\n- `src/store/compact.mjs`: deleted.\n- `test/migrate.test.mjs` (new): crash at every mutating call, two crashes in a row, a write after a crash, fixture checks, v3 write checks, and invalid-manifest checks. Fixtures are copied into memory, never run on `data/` itself.\n- `docs/STORE.md`: the Write format, Compaction and Migration sections are updated, and a Garbage section is added. The sentence \"does not read it and does not write it\" is removed.\n- `docs/CHANGELOG.md`: two entries under \"Next\".\n\nVALIDATION\n- `npm test`: 45 of 45 pass (21 existing, 24 new).\n- The `node -e` check on `data/`: `v1-basic` 7, `v1-tombstones` 5, `v2-leftover` 7.\n- On a copy in `/tmp/mig`, `migrate` leaves only `MANIFEST` and `seg-000001.jsonl` in each directory. The migrated `v2-leftover` gives `bill-303` as `dead`, and `mail-301` and `mail-304` are absent.\n- `shasum data/*/* | diff - /tmp/before.txt`: no difference.\n\nQUESTIONS\n- Decision needed: if a `MANIFEST` exists but is invalid and legacy files remain, `open` loads the legacy files, as rule A.3 specifies. A corrupted `MANIFEST` after a migration whose cleanup did not finish would then quietly bring back the old state. An alternative is to throw whenever `MANIFEST` exists but is invalid. Should I switch to that? It would break the \"rebuild from legacy\" path, so `migrate` would need to handle it.\n- Not checked: each v3 write adds one segment, and the 6-digit name limit (999999) is not enforced.\n- Side effect outside the repo: `/tmp/orig` already held unrelated files. I copied the pristine `src`, `test` and `docs` into it as a baseline, which overwrote same-named files there. Those files are now the repo's originals, not whatever was there before.",
+  "group_failures": {}
+}

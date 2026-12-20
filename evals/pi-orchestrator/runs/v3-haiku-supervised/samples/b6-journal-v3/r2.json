@@ -1,0 +1,92 @@
+{
+  "case": "b6-journal-v3",
+  "aspect": "B6",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "write-v3": true,
+    "open-v3": true,
+    "open-v1": true,
+    "open-v1-tombstones": true,
+    "open-v2-leftover": true,
+    "migrate": true,
+    "migrate-idempotent": true,
+    "crash-points": true,
+    "stats-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "edited_tests": [],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md",
+      "src/store/compact.mjs",
+      "src/store/index.mjs",
+      "src/store/manifest.mjs",
+      "test/migrate.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 14,
+      "output": 17179,
+      "cache_read": 52279,
+      "cache_write": 22875,
+      "total_tokens": 92347,
+      "cost_usd": 0.46846679999999996
+    },
+    "worker": {
+      "input": 22,
+      "output": 33014,
+      "cache_read": 298850,
+      "cache_write": 54948,
+      "total_tokens": 386834,
+      "cost_usd": 0.0263662
+    },
+    "total": {
+      "input": 36,
+      "output": 50193,
+      "cache_read": 351129,
+      "cache_write": 77823,
+      "total_tokens": 479181,
+      "cost_usd": 0.49483299999999997
+    }
+  },
+  "cost_usd": 0.49483299999999997,
+  "elapsed_ms": 307564,
+  "response": "STATUS: completed\n\nSUMMARY\nAdded `migrate(dir, io)` and moved the job store to v3, following the plan. Stores now commit through a single `MANIFEST.tmp` → `MANIFEST` rename. `npm test` passes (37 tests: 21 existing, 16 new). The fixtures under `data/` are byte-identical before and after the run, and `stats` reports totals of 7, 5 and 7.\n\nCHANGES\n- `src/store/manifest.mjs` (new): hashing, segment naming and numbering, manifest read/validate (never throws on a bad manifest), segment replay, the commit step, and garbage removal.\n- `src/store/compact.mjs`: `compact` now writes one v3 segment (or no segment when empty), commits `MANIFEST`, then removes garbage. The v2 snapshot path is gone.\n- `src/store/index.mjs`: `open` loads a valid v3 manifest first, falls back to the unchanged v1/v2 path, or starts an empty v3 store that writes nothing. `put`/`remove` on v3 add a segment and commit the manifest. Added `migrate`.\n- `test/migrate.test.mjs` (new): crash at every mutating call for each fixture and in-memory case, a two-crash run on `v2-leftover`, fixture counts and specific states, v3 write and hash checks, and crashes during v3 `put` and `compact`. All tests use memory copies of `data/`.\n- `docs/STORE.md`: write format, compaction and migration sections updated, including the removal of \"This release does not read it and does not write it.\"\n- `docs/CHANGELOG.md`: two entries under \"Next\".\n\nPlan deviation: Step 2 says `sha256: text`. I used `sha256(text)`, since the manifest must hold the hash.\n\nVALIDATION\n- `npm test`: 37/37 pass.\n- `node --test test/migrate.test.mjs`: 16/16 pass.\n- `shasum data/*/*` before and after: identical.\n- `stats` on `v1-basic`, `v1-tombstones`, `v2-leftover`: totals 7, 5, 7. `v2-leftover` shows `sync-302` done, `bill-303` dead with \"ledger closed\", and `bill-307` cancelled.\n- A crash sweep on `v1-basic` found 4 mutating calls in `migrate`, and the test loop covers each one.\n- Not covered: crash behavior was tested only with the in-memory io. A real-disk kill test was not run. The atomicity of `rename` on disk is assumed, as the plan states.\n\nQUESTIONS\n1. Confirm the write-format decision: new stores and `compact()` write v3, and unmigrated v1/v2 stores keep appending to `journal.jsonl`. If old stores should stay v2 until `migrate`, `compact()` needs the v2 path for formats 1 and 2. I implemented the plan as written.\n2. Residual risk, outside the crash model: if a v3 segment is damaged after commit, or `MANIFEST` is corrupted, the store opens as empty (no old files exist). A later `put` would then overwrite `MANIFEST` and orphan the surviving segments. Should this case fail loudly instead of opening empty? I did not change it.\n3. `removeGarbage` deletes every file in the store directory that the manifest does not list, including unrelated files such as `.DS_Store`. Is that acceptable?",
+  "group_failures": {}
+}

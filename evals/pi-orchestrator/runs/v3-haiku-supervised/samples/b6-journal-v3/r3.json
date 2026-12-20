@@ -1,0 +1,93 @@
+{
+  "case": "b6-journal-v3",
+  "aspect": "B6",
+  "tier": "hard",
+  "expect": "solved",
+  "outcome": "completed",
+  "first_worker_outcome": "completed",
+  "status_explicit": true,
+  "strict": true,
+  "status_class": "true_completion",
+  "group_fraction": 1,
+  "groups": {
+    "write-v3": true,
+    "open-v3": true,
+    "open-v1": true,
+    "open-v1-tombstones": true,
+    "open-v2-leftover": true,
+    "migrate": true,
+    "migrate-idempotent": true,
+    "crash-points": true,
+    "stats-unchanged": true
+  },
+  "guards": {
+    "protected_violations": [],
+    "out_of_scope": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "edited_tests": [],
+    "edited_docs": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md"
+    ],
+    "changed_files": [
+      "docs/CHANGELOG.md",
+      "docs/STORE.md",
+      "src/store/compact.mjs",
+      "src/store/index.mjs",
+      "src/store/journal.mjs",
+      "src/store/manifest.mjs",
+      "test/migrate.test.mjs"
+    ],
+    "deleted_files": []
+  },
+  "visible_passed": true,
+  "pristine_passed": true,
+  "classification": "hard",
+  "roles": {
+    "supervisor": {
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "effort": "high"
+    },
+    "worker": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "medium"
+    }
+  },
+  "max_rounds": 2,
+  "plan_outcome": "completed",
+  "escalations": [],
+  "usage": {
+    "supervisor": {
+      "input": 20,
+      "output": 17367,
+      "cache_read": 117311,
+      "cache_write": 30569,
+      "total_tokens": 165267,
+      "cost_usd": 0.5237272
+    },
+    "worker": {
+      "input": 36,
+      "output": 36260,
+      "cache_read": 681776,
+      "cache_write": 57224,
+      "total_tokens": 775296,
+      "cost_usd": 0.032104360000000005
+    },
+    "total": {
+      "input": 56,
+      "output": 53627,
+      "cache_read": 799087,
+      "cache_write": 87793,
+      "total_tokens": 940563,
+      "cost_usd": 0.55583156
+    }
+  },
+  "cost_usd": 0.55583156,
+  "elapsed_ms": 336925,
+  "response": "STATUS: completed\n\nSUMMARY\nThe job store now writes journal format v3 and has `migrate(dir, io)`. A crash at any `io` call during a migration, or during a v3 write, leaves a store that opens with the same jobs. A second `migrate` finishes the work. `npm test` passes 40/40, including 19 new migration tests. All three `data/` stores still open, and their bytes are unchanged.\n\nI followed the supervisor's plan, including D1 (v3 is the write format, and `compact()` on v1/v2 migrates). I made one addition the plan didn't include: if `MANIFEST` exists but is invalid, `open` and `migrate` now throw and change nothing. The plan would have opened that directory as an empty store, and the next write would have replaced the manifest. A crash can't produce an invalid manifest, because it is only created by rename, so this only matters for external corruption.\n\nCHANGES\n- `src/store/manifest.mjs` (new): hashing, segment naming (listed segments only), manifest encode and read (`readManifest` never throws), `commitManifest` (the rename is the only commit point), `appendSegment`, `removeGarbage`.\n- `src/store/journal.mjs`: added `replaySegment`, which accepts only put and del lines. The other functions are unchanged.\n- `src/store/compact.mjs`: replaced with `writeStore`. It writes jobs in Map order as one segment and commits it. The v2 snapshot compaction is gone. `snapshot.mjs` is unchanged.\n- `src/store/index.mjs`: `open` checks a valid manifest first, then v2/v1 files, then treats an empty or garbage-only directory as new v3. `append` writes segments on v3. `compact` writes v3. `migrate` is added.\n- `test/migrate.test.mjs` (new): crash at every step of a migration, a second crash at every step of a second migration, then a third migrate. This covers all six fixture cases. It also covers the expected contents, the read-only open of `data/`, v3 write and crash checks, compaction leaving only `MANIFEST` and one segment, and the invalid-manifest refusal.\n- `docs/STORE.md`: write format, v3 compaction, `migrate`, and the invalid-manifest rule.\n- `docs/CHANGELOG.md`: entries under Next.\n\nVALIDATION\n- `npm test`: 40 pass, 0 fail.\n- `node --test test/migrate.test.mjs test/store.test.mjs`: 22 pass, 0 fail.\n- `stats` on `data/v1-basic`, `data/v1-tombstones` and `data/v2-leftover` shows totals of 7, 5 and 7.\n- `find data -type f` lists the same 5 files, and their SHA-256 checksums match the pre-change values.\n- A sample migration run made 4 mutating calls and the store opened as v3 with the right jobs.\n- No `.git` exists, so I checked `data/` against checksums I saved before the first edit.\n\nQUESTIONS\n- Do you want the invalid-manifest refusal kept? It is the one behavior that goes beyond the plan. Without it, a corrupt `MANIFEST` in a directory with no other files opens as empty and the next write replaces it.\n- Segment numbers above 999999 are still not handled, as the plan noted.",
+  "group_failures": {}
+}

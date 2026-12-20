@@ -28,7 +28,7 @@ test("uses the built-in config when no file exists", async (context) => {
   const config = await loadConfig(cwd, environment);
   assert.deepEqual(config.roles, {
     supervisor: { provider: "anthropic", model: "claude-opus-5-5", effort: "high" },
-    worker: { provider: "anthropic", model: "claude-sonnet-5-5", effort: "medium" }
+    worker: { provider: "anthropic", model: "claude-haiku-5-5", effort: "medium" }
   });
   assert.equal(config.max_rounds, BUILT_IN_CONFIG.escalation.max_rounds);
   assert.deepEqual(config.files, []);
