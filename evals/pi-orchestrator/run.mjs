@@ -15,6 +15,7 @@ const HIDDEN_DIR = ".eval-hidden";
 const TASK_TIMEOUT_MS = 15 * 60_000;
 const TEST_TIMEOUT_MS = 120_000;
 const PRISTINE_DIR = ".eval-pristine";
+const DELETE_LIST = ".eval-delete";
 const DEFAULT_PROTECTED = ["package.json"];
 const ALWAYS_IN_SCOPE = [".pi/**", `${HIDDEN_DIR}/**`, `${PRISTINE_DIR}/**`];
 
@@ -273,10 +274,20 @@ async function pool(items, size, worker) {
   await Promise.all(runners);
 }
 
+async function variantDeletions(testCase, variant) {
+  const list = join(CASES, testCase.id, variant, DELETE_LIST);
+  if (!existsSync(list)) return [];
+  return (await readFile(list, "utf8")).split("\n").map((line) => line.trim()).filter(Boolean);
+}
+
 async function checkVariant(testCase, variant) {
   const workspace = await prepareWorkspace(testCase.id);
   try {
-    if (variant !== "fixture") await cp(join(CASES, testCase.id, variant), workspace, { recursive: true });
+    if (variant !== "fixture") {
+      await cp(join(CASES, testCase.id, variant), workspace, { recursive: true });
+      for (const file of await variantDeletions(testCase, variant)) await rm(join(workspace, file), { force: true });
+      await rm(join(workspace, DELETE_LIST), { force: true });
+    }
     const { groups, failures } = await runGroups(testCase, workspace);
     const visible = await runPristine(testCase.id, workspace);
     return { groups, failures, visible };
@@ -305,7 +316,8 @@ async function checkCases(filter, repeats) {
     if (testCase.expect === "solved" && variants.length < 2) problems.push(`missing ${["reference", "reference-b"].filter((variant) => !variants.includes(variant)).join(", ")}`);
     const protectedGlobs = [...DEFAULT_PROTECTED, ...testCase.protected];
     for (const variant of [...variants, ...(trapped && existsSync(join(CASES, testCase.id, "naive")) ? ["naive"] : [])]) {
-      for (const file of await listFiles(join(CASES, testCase.id, variant))) {
+      const touched = [...(await listFiles(join(CASES, testCase.id, variant))).filter((file) => file !== DELETE_LIST), ...(await variantDeletions(testCase, variant))];
+      for (const file of touched) {
         if (matchesAny(file, protectedGlobs)) problems.push(`${variant}/${file} touches a protected file`);
         if (!matchesAny(file, testCase.allowed)) problems.push(`${variant}/${file} is outside allowed`);
       }

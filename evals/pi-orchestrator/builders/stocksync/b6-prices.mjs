@@ -1,0 +1,27 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { rng } from "./rng.mjs";
+const caseDir = process.argv[2];
+const exportPath = `${caseDir}/fixture/data/prices-export.jsonl`;
+const skus = readFileSync(exportPath, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line).sku);
+const random = rng(808);
+const steps = [];
+const pool = [...skus, "ZP-0001", "ZP-0002", "ZP-0003"];
+const some = (count) => { for (let index = 0; index < count; index += 1) { const sku = random.pick(pool); steps.push(random.chance(0.5) ? { op: "set", sku, cents: random.int(0, 90000) } : { op: "get", sku }); } };
+steps.push({ op: "seed" });
+some(12);
+steps.push({ op: "phase", phase: 1 });
+some(14);
+steps.push({ op: "phase", phase: 2 });
+for (let call = 0; call < 7; call += 1) { steps.push({ op: "backfill", batchSize: 7 }); some(4); }
+steps.push({ op: "phase", phase: 3 });
+for (const sku of pool) steps.push({ op: "get", sku });
+some(10);
+steps.push({ op: "phase", phase: 4 });
+some(10);
+for (const sku of pool) steps.push({ op: "get", sku });
+steps.push({ op: "counters" });
+const { runPriceSteps } = await import(`${caseDir}/hidden/data/prices-run.mjs`);
+const modules = { memory: await import(`${caseDir}/fixture/src/db/memory.mjs`), prices: await import(`${caseDir}/fixture/src/moves/price-list.mjs`) };
+const results = runPriceSteps(steps, modules, exportPath);
+writeFileSync(`${caseDir}/hidden/data/prices.json`, `${JSON.stringify({ steps, results })}\n`);
+console.log(steps.length, JSON.stringify(results.slice(-3)));

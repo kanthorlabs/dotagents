@@ -89,6 +89,8 @@ cases/<id>/
   naive/              files that overlay the fixture to make the naive solution
 ```
 
+An overlay deletes a fixture file when its `.eval-delete` file lists the path. Write one path for each line, relative to the fixture.
+
 - The runner copies `hidden/` to `<workspace>/.eval-hidden/`. Hidden tests import project files as `../src/...`.
 - The runner runs the hidden tests with `TZ=UTC`.
 - A group passes when every test in `hidden/<group>.test.mjs` passes.

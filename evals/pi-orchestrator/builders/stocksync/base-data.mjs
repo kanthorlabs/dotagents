@@ -1,0 +1,15 @@
+import { writeFileSync } from "node:fs";
+import { rng } from "./rng.mjs";
+const out = process.argv[2];
+const r = rng(4101);
+const prefixes = ["KB", "MS", "HD", "CB", "PW", "LT"];
+const skus = new Set();
+while (skus.size < 40) skus.add(`${r.pick(prefixes)}-${r.int(1000, 9999)}`);
+writeFileSync(`${out}/data/prices-export.jsonl`, [...skus].sort().map((sku) => `${JSON.stringify({ sku, price: `${r.int(1, 480)}.${String(r.int(0, 99)).padStart(2, "0")}` })}\n`).join(""));
+const names = ["Keyboard, tenkeyless", "Mouse, wireless", "Dock, 8 ports", "Cable, USB-C, 2 m", "Power supply, 65 W", "Laptop stand", "Webcam, 1080p", "Headset, wired", "Monitor arm", "Hub, 4 ports", "Cable, HDMI, 1 m", "Privacy filter, 14 in", "Docking bay", "Battery pack", "Adapter, USB-C to DP", "Label roll, 50 mm", "Scanner, handheld", "Tablet case, 11 in", "Cable, Cat6, 5 m", "Stylus", "Charger, 30 W", "Speakerphone", "Keycap set", "Wrist rest", "Screen cleaner, 250 ml", "Card reader"];
+const items = names.map((name, index) => ({ id: `IT-${String(1010 + index * 7)}`, name, unit: index % 4 === 3 ? "m" : index % 5 === 0 ? "box" : "pc", status: index % 6 === 5 ? "discontinued" : "active" }));
+items[2].mergedFrom = ["IT-0996"];
+items[20].mergedFrom = ["IT-0871", "IT-0902"];
+writeFileSync(`${out}/data/catalog-sample.json`, `${JSON.stringify({ items }, null, 2)}\n`);
+const counts = [...skus].sort().slice(0, 22).map((sku, index) => ({ sku, warehouse: index % 3 === 0 ? "WH-B" : "WH-A", counted: 5 + ((index * 37) % 90) }));
+writeFileSync(`${out}/data/counts-sample.json`, `${JSON.stringify({ day: "2026-02-27", counts }, null, 2)}\n`);
