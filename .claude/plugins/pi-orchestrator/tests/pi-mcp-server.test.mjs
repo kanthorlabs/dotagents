@@ -62,7 +62,7 @@ const SELF_CONTAINED = {
 };
 
 const SUPERVISOR_MODEL = { provider: "anthropic", model: "claude-opus-5-5", effort: "high" };
-const WORKER_MODEL = { provider: "anthropic", model: "claude-haiku-5-5", effort: "medium" };
+const WORKER_MODEL = { provider: "anthropic", model: "claude-sonnet-5-5", effort: "medium" };
 const RUN_USAGE = {
   input: 100,
   output: 40,
@@ -272,7 +272,7 @@ test("delegates to the worker, waits for settlement, preserves Unicode, and reus
 
   const proof = await readProof(cwd);
   assert.equal(proof.promptCount, 1);
-  assert.equal(proof.model, "anthropic/claude-haiku-5-5");
+  assert.equal(proof.model, "anthropic/claude-sonnet-5-5");
   assert.equal(proof.effort, "medium");
   assert.equal(proof.tools, null);
   assert.equal(proof.noMcp, false);
@@ -359,7 +359,7 @@ test("plans a hard task with a read-only supervisor before the worker starts", a
   assert.match(supervisorProof.message, /Resolve a hard task\./);
 
   const workerProof = await readProof(cwd);
-  assert.equal(workerProof.model, "anthropic/claude-haiku-5-5");
+  assert.equal(workerProof.model, "anthropic/claude-sonnet-5-5");
   assert.match(workerProof.message, /Resolve a hard task\./);
   assert.match(workerProof.message, /Plan from the supervisor:\n[\s\S]*Fake supervisor answer 1/);
 
@@ -499,7 +499,7 @@ test("rejects a Pi model mismatch before prompting", async (context) => {
   const failure = payload(result);
   assert.equal(result.isError, true);
   assert.equal(failure.outcome, "failed");
-  assert.match(failure.error, /Pi worker selected openai-codex\/gpt-6-astra; expected anthropic\/claude-haiku-5-5/);
+  assert.match(failure.error, /Pi worker selected openai-codex\/gpt-6-astra; expected anthropic\/claude-sonnet-5-5/);
 });
 
 test("rejects a Pi effort mismatch before prompting", async (context) => {

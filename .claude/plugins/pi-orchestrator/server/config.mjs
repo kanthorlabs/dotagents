@@ -10,7 +10,7 @@ export const BUILT_IN_SOURCE = "built-in";
 
 export const BUILT_IN_CONFIG = {
   supervisor: { model: "anthropic/claude-opus-5-5", effort: "high" },
-  worker: { model: "anthropic/claude-haiku-5-5", effort: "medium" },
+  worker: { model: "anthropic/claude-sonnet-5-5", effort: "medium" },
   escalation: { max_rounds: 2 }
 };
 

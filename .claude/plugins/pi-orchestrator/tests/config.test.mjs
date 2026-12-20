@@ -28,7 +28,7 @@ test("uses the built-in config when no file exists", async (context) => {
   const config = await loadConfig(cwd, environment);
   assert.deepEqual(config.roles, {
     supervisor: { provider: "anthropic", model: "claude-opus-5-5", effort: "high" },
-    worker: { provider: "anthropic", model: "claude-haiku-5-5", effort: "medium" }
+    worker: { provider: "anthropic", model: "claude-sonnet-5-5", effort: "medium" }
   });
   assert.equal(config.max_rounds, BUILT_IN_CONFIG.escalation.max_rounds);
   assert.deepEqual(config.files, []);
@@ -50,11 +50,11 @@ test("applies the global file over the built-in config", async (context) => {
 test("merges the project file over the global file per field", async (context) => {
   const { cwd, environment, globalFile, projectFile } = await fixture(context, {
     global: { supervisor: { model: "anthropic/claude-opus-5", effort: "xhigh" } },
-    project: { supervisor: { effort: "max" }, worker: { model: "anthropic/claude-haiku-5-5" } }
+    project: { supervisor: { effort: "max" }, worker: { model: "anthropic/claude-sonnet-5-5" } }
   });
   const config = await loadConfig(cwd, environment);
   assert.deepEqual(config.roles.supervisor, { provider: "anthropic", model: "claude-opus-5", effort: "max" });
-  assert.deepEqual(config.roles.worker, { provider: "anthropic", model: "claude-haiku-5-5", effort: "medium" });
+  assert.deepEqual(config.roles.worker, { provider: "anthropic", model: "claude-sonnet-5-5", effort: "medium" });
   assert.equal(config.sources["supervisor.model"], globalFile);
   assert.equal(config.sources["supervisor.effort"], projectFile);
   assert.equal(config.sources["worker.model"], projectFile);

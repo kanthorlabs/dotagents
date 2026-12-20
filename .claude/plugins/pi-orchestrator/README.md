@@ -45,7 +45,7 @@ The bridge merges each field separately. A project file can change only `worker.
 ```json
 {
   "supervisor": { "model": "anthropic/claude-opus-5-5", "effort": "high" },
-  "worker":     { "model": "anthropic/claude-haiku-5-5", "effort": "medium" },
+  "worker":     { "model": "anthropic/claude-sonnet-5-5", "effort": "medium" },
   "escalation": { "max_rounds": 2 }
 }
 ```
