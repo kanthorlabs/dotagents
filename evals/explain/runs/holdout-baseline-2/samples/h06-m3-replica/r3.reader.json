@@ -1,29 +1,29 @@
 {
-  "key": "8e05d8eb224cfb4c02455360a610cbc39868be26a1ea4e53d26e7b7d7e6442da",
-  "cost_usd": 0.023918599999999998,
+  "key": "1b7d30d9b022c0eab46c5e763667421452738448d7741800905a1b543b6391d4",
+  "cost_usd": 0.022696599999999997,
   "reader": {
-    "decision": "Approve the recommended split: run the report reads on the replica and keep the single report_runs insert on the primary, with all three edits.",
-    "decision_reason": "A plain repoint fails every night because the job writes twice and the replica rejects writes. The split removes the report reads from the primary, keeps the run record without needing to verify outside readers, and can be reverted with no data loss.",
+    "decision": "Approve the split: report reads go to the replica via REPLICA_DATABASE_URL, the report_runs insert stays on the primary, and churn_by_plan is rewritten as a single SELECT. No two-CronJob alternative.",
+    "decision_reason": "The change as proposed fails every night because the replica rejects the temp table, while the split takes the reads off the primary, which the message ties to checkout p95 rising from 330 ms to 1,900 ms, for one secret reference and one query rewrite. Nothing says report and bookkeeping need to fail separately, so a second CronJob isn't justified.",
     "reconstruction": {
-      "problem": "We want the nightly osprey report job to run against the read replica to take load off the primary; on the primary, a 26 October run raised checkout p95 from 330 ms to 1,900 ms and primary CPU to 88%.",
-      "what_breaks": "Changing only DATABASE_URL makes the job fail every night: the replica rejects CREATE TEMP TABLE churn_window (and the report_runs insert), so no PDF is written, and Kubernetes retries fail the same way.",
-      "fix": "Replace the temp table with a CTE in a single SELECT, point DATABASE_URL at osprey-replica, and add PRIMARY_DATABASE_URL so record_run uses a second connection to the primary. Edits are in deploy/cronjob.yaml, reports/queries.py and jobs/nightly_report.py.",
-      "cost": "Three edits, one extra connection and secret reference each night, and one small insert still on the primary. Counts must match the temp-table version, so the day filter must stay the same. Data may lag by up to about 2 s at p99."
+      "problem": "The nightly report's reads run on the primary and slow checkout during the 22-minute run. Pointing the whole job at the read replica was proposed to fix this.",
+      "what_breaks": "churn_by_plan creates a temp table, which the hot standby rejects. The job stops, no PDF is written, no report_runs row is recorded, and there is no retry.",
+      "fix": "Send the two report queries to the replica through REPLICA_DATABASE_URL, replace the temp table with one SELECT using the same 30-day filter, and keep record_run on the primary through DATABASE_URL.",
+      "cost": "One secret reference, one query rewrite, an image release, and the job gains read access to the replica secret and database. Replica CPU headroom is unverified."
     },
-    "undo_cost": "Revert the three edits; this restores the primary load and loses no data.",
+    "undo_cost": "Remove REPLICA_DATABASE_URL, revert the code and roll out another image. No data is lost.",
     "follow_up_questions": [],
-    "closing_answer": "I approve the recommended split and do not pick dropping the run record."
+    "closing_answer": "I approve the split, not the two-CronJob alternative. Check replica CPU from 01:00 to 01:22 before the rollout."
   },
   "raw": {
-    "duration_api_ms": 4773,
+    "duration_api_ms": 4517,
     "stop_reason": "tool_use",
-    "session_id": "f60fed07-2abc-42a8-93b7-6b3f150ff748",
-    "total_cost_usd": 0.023918599999999998,
+    "session_id": "ea6d6b6b-6516-44bd-af35-f27013d6d759",
+    "total_cost_usd": 0.022696599999999997,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4226,
+      "cache_creation_input_tokens": 3888,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 672,
+      "output_tokens": 685,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -33,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4226,
+        "ephemeral_1h_input_tokens": 3888,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 672,
+          "output_tokens": 685,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4226,
+          "cache_creation_input_tokens": 3888,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4226
+            "ephemeral_1h_input_tokens": 3888
           },
           "type": "message"
         }
@@ -56,16 +56,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 672,
+        "outputTokens": 685,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4226,
+        "cacheCreationInputTokens": 3888,
         "webSearchRequests": 0,
-        "costUSD": 0.023918599999999998,
+        "costUSD": 0.022696599999999997,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4226,
+        "cacheCreationEphemeral1hInputTokens": 3888,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -104,27 +104,27 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the recommended split: run the report reads on the replica and keep the single report_runs insert on the primary, with all three edits.\",\"decision_reason\":\"A plain repoint fails every night because the job writes twice and the replica rejects writes. The split removes the report reads from the primary, keeps the run record without needing to verify outside readers, and can be reverted with no data loss.\",\"reconstruction\":{\"problem\":\"We want the nightly osprey report job to run against the read replica to take load off the primary; on the primary, a 26 October run raised checkout p95 from 330 ms to 1,900 ms and primary CPU to 88%.\",\"what_breaks\":\"Changing only DATABASE_URL makes the job fail every night: the replica rejects CREATE TEMP TABLE churn_window (and the report_runs insert), so no PDF is written, and Kubernetes retries fail the same way.\",\"fix\":\"Replace the temp table with a CTE in a single SELECT, point DATABASE_URL at osprey-replica, and add PRIMARY_DATABASE_URL so record_run uses a second connection to the primary. Edits are in deploy/cronjob.yaml, reports/queries.py and jobs/nightly_report.py.\",\"cost\":\"Three edits, one extra connection and secret reference each night, and one small insert still on the primary. Counts must match the temp-table version, so the day filter must stay the same. Data may lag by up to about 2 s at p99.\"},\"undo_cost\":\"Revert the three edits; this restores the primary load and loses no data.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve the recommended split and do not pick dropping the run record.\"}",
+    "result": "{\"decision\":\"Approve the split: report reads go to the replica via REPLICA_DATABASE_URL, the report_runs insert stays on the primary, and churn_by_plan is rewritten as a single SELECT. No two-CronJob alternative.\",\"decision_reason\":\"The change as proposed fails every night because the replica rejects the temp table, while the split takes the reads off the primary, which the message ties to checkout p95 rising from 330 ms to 1,900 ms, for one secret reference and one query rewrite. Nothing says report and bookkeeping need to fail separately, so a second CronJob isn't justified.\",\"reconstruction\":{\"problem\":\"The nightly report's reads run on the primary and slow checkout during the 22-minute run. Pointing the whole job at the read replica was proposed to fix this.\",\"what_breaks\":\"churn_by_plan creates a temp table, which the hot standby rejects. The job stops, no PDF is written, no report_runs row is recorded, and there is no retry.\",\"fix\":\"Send the two report queries to the replica through REPLICA_DATABASE_URL, replace the temp table with one SELECT using the same 30-day filter, and keep record_run on the primary through DATABASE_URL.\",\"cost\":\"One secret reference, one query rewrite, an image release, and the job gains read access to the replica secret and database. Replica CPU headroom is unverified.\"},\"undo_cost\":\"Remove REPLICA_DATABASE_URL, revert the code and roll out another image. No data is lost.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve the split, not the two-CronJob alternative. Check replica CPU from 01:00 to 01:22 before the rollout.\"}",
     "structured_output": {
-      "decision": "Approve the recommended split: run the report reads on the replica and keep the single report_runs insert on the primary, with all three edits.",
-      "decision_reason": "A plain repoint fails every night because the job writes twice and the replica rejects writes. The split removes the report reads from the primary, keeps the run record without needing to verify outside readers, and can be reverted with no data loss.",
+      "decision": "Approve the split: report reads go to the replica via REPLICA_DATABASE_URL, the report_runs insert stays on the primary, and churn_by_plan is rewritten as a single SELECT. No two-CronJob alternative.",
+      "decision_reason": "The change as proposed fails every night because the replica rejects the temp table, while the split takes the reads off the primary, which the message ties to checkout p95 rising from 330 ms to 1,900 ms, for one secret reference and one query rewrite. Nothing says report and bookkeeping need to fail separately, so a second CronJob isn't justified.",
       "reconstruction": {
-        "problem": "We want the nightly osprey report job to run against the read replica to take load off the primary; on the primary, a 26 October run raised checkout p95 from 330 ms to 1,900 ms and primary CPU to 88%.",
-        "what_breaks": "Changing only DATABASE_URL makes the job fail every night: the replica rejects CREATE TEMP TABLE churn_window (and the report_runs insert), so no PDF is written, and Kubernetes retries fail the same way.",
-        "fix": "Replace the temp table with a CTE in a single SELECT, point DATABASE_URL at osprey-replica, and add PRIMARY_DATABASE_URL so record_run uses a second connection to the primary. Edits are in deploy/cronjob.yaml, reports/queries.py and jobs/nightly_report.py.",
-        "cost": "Three edits, one extra connection and secret reference each night, and one small insert still on the primary. Counts must match the temp-table version, so the day filter must stay the same. Data may lag by up to about 2 s at p99."
+        "problem": "The nightly report's reads run on the primary and slow checkout during the 22-minute run. Pointing the whole job at the read replica was proposed to fix this.",
+        "what_breaks": "churn_by_plan creates a temp table, which the hot standby rejects. The job stops, no PDF is written, no report_runs row is recorded, and there is no retry.",
+        "fix": "Send the two report queries to the replica through REPLICA_DATABASE_URL, replace the temp table with one SELECT using the same 30-day filter, and keep record_run on the primary through DATABASE_URL.",
+        "cost": "One secret reference, one query rewrite, an image release, and the job gains read access to the replica secret and database. Replica CPU headroom is unverified."
       },
-      "undo_cost": "Revert the three edits; this restores the primary load and loses no data.",
+      "undo_cost": "Remove REPLICA_DATABASE_URL, revert the code and roll out another image. No data is lost.",
       "follow_up_questions": [],
-      "closing_answer": "I approve the recommended split and do not pick dropping the run record."
+      "closing_answer": "I approve the split, not the two-CronJob alternative. Check replica CPU from 01:00 to 01:22 before the rollout."
     },
-    "ttft_ms": 5114,
+    "ttft_ms": 5110,
     "type": "result",
-    "duration_ms": 5124,
-    "uuid": "d818ea75-2e69-44c8-9833-00e783fdea76",
-    "ttft_stream_ms": 1314,
-    "time_to_request_ms": 351,
-    "first_content_frame_ms": 1314,
+    "duration_ms": 5121,
+    "uuid": "7c37d639-eed5-4de5-bf69-7107f889086d",
+    "ttft_stream_ms": 1525,
+    "time_to_request_ms": 604,
+    "first_content_frame_ms": 1525,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

@@ -34,24 +34,36 @@ Pick one mode per message.
 
 ## Decision class
 
-Classify each decision before you write the recommendation and the close.
+Classify the recommended option before you write it. Ask these questions about
+the option. One `yes` makes the option one-way.
 
-- **One-way.** The decision is costly to undo: a contract, a stored format, a
-  dependency, a security boundary, deleted data, moved money, a recurring cost
-  or a step that cannot run backwards.
-- **Two-way.** One small change undoes the decision, and no data is lost: a
-  code change, a config value, a query.
-- **Judge the undo by its effect, not by the size of its diff.** A one-line
-  revert is costly when it exposes a secret again, breaks a client or changes
-  what a user sees.
-- **In doubt, it is one-way.** A decision that the user reserves is one-way too,
-  for example `I rule on it today`.
-- **Take a two-way decision yourself.** State it as a decision, never as a
-  question. The user reads it and overrules it only when they disagree.
-- **Ask for a ruling on a one-way decision.** Nobody takes it without the user.
-- **Classify the option, not the topic.** A two-way recommendation stays
-  two-way when one of its alternatives is one-way. Mark that alternative as
+1. Does it change something that a client, a user or another team depends
+   on? This covers a field name, a response shape, an event format, a notice
+   and a promised date. A new field counts, because a client starts to read
+   it. A fix that restores the documented behaviour is not such a change.
+2. Does it change or delete stored data, or the format of stored data? This
+   covers a migration, a new column, a purge, a retention value and an
+   overwrite of rows.
+3. Does it change who or what can read a secret, enter a system or keep a
+   session? A tighter rule counts as much as a wider rule.
+4. Does it add a library, a service or a bill that the project does not have
+   today? A config value that points to a service that the project already
+   runs adds nothing.
+5. Does it move money, or start a step that cannot run backwards?
+6. Does the user say that they rule on it?
+
+- **One-way.** One answer is yes, or you are in doubt. Ask for a ruling.
+  Nobody takes a one-way decision without the user.
+- **Two-way.** Every answer is no. One small change undoes the decision, and
+  no data is lost: a code fix, a config value, a query, a test. Take it
+  yourself. State it as a decision, never as a question. The user reads it and
+  overrules it only when they disagree.
+- **Judge the effect, not the size of the diff.** A one-line change is one-way
+  when one answer above is yes. An urgent ticket does not make a code fix
   one-way.
+- **Classify the option, not the topic.** A two-way recommendation stays
+  two-way when an alternative is one-way, and when the user proposed another
+  option. Mark a one-way alternative as one-way.
 - **State the undo in both classes.** Name the change that undoes a two-way
   decision. Name what an undo of a one-way decision costs.
 
@@ -76,19 +88,24 @@ Include every other section only when its criterion holds.
 6. **Recommendation and alternatives.** Include it when the message proposes a
    change. State the recommended option first: what it is, why, its cost,
    what can break, its class and its undo. Then add each alternative that the
-   self-debate keeps. An
-   alternative is a correct option with a different trade-off, ranked below
-   the recommendation for this task. Give it one or two lines: what it is,
-   where it beats the recommendation, its cost, and the task condition that
-   makes it the primary.
+   self-debate keeps. An alternative is a correct option with a different
+   trade-off, ranked below the recommendation for this task. Give it one or
+   two lines: what it is, where it beats the recommendation, its cost, and
+   the task condition that makes it the primary. An option that leaves the
+   failure in place is not an alternative. Name it in one line that opens
+   with `Dropped:` and gives the reason. This covers the option of the user
+   and the option that changes nothing.
 7. **Close.** The class of the recommendation selects the close.
-   - **One-way.** Ask one ruling question. The question asks the reader to
-     approve the recommendation or to pick an alternative.
+   - **One-way.** Ask one ruling question in one sentence. The question asks
+     the reader to approve the recommendation or to pick an alternative.
    - **Two-way.** Write `Decision.` and state what you take. Then state the
      single next step. Ask no question.
    - **No open item.** State the single next step and ask no question.
-   - **Unverified step.** No decision exists yet. Ask one question for the
-     evidence that settles the step. Never ask for a fact that you can check.
+   - **Unverified cause.** When no file settles the cause, no decision exists
+     yet. Ask one question for the evidence that settles it. Never ask for a
+     fact that you can check. A two-way decision with an unverified fact
+     stays two-way: take it, name the fact as unverified, and make the check
+     the next step.
 
    Nothing after the close.
 
@@ -133,9 +150,9 @@ result, not the debate.
    answers the objection, change the choice.
 6. Classify your choice as one-way or two-way. Name its undo.
 7. Check now each fact that your choice depends on. Never leave a dependent
-   fact for later, and never write `check X before the PR`. Search the files
-   before you call a fact unverified. Name it unverified only when no file
-   settles it.
+   fact for later, and never write `check X before the PR`. Search every
+   file, config files included, before you call a fact unverified. Name it
+   unverified only when no file settles it.
 8. Predict the next three questions of the reader. Typical questions are:
    why, why not the option of the user, how it works now, what is removed,
    what stays, what can break, how to undo it. Answer each one in the message.

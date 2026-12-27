@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 54811,
+  "duration_api_ms": 37200,
   "stop_reason": "end_turn",
-  "session_id": "5312d910-3c81-4010-a8e5-4e3049287ce8",
-  "total_cost_usd": 0.007624299999999999,
+  "session_id": "cf245b65-8a59-4044-8431-b6d3042ccb2c",
+  "total_cost_usd": 0.006316,
   "usage": {
     "input_tokens": 8,
-    "cache_creation_input_tokens": 5090,
-    "cache_read_input_tokens": 44850,
-    "output_tokens": 12314,
+    "cache_creation_input_tokens": 9196,
+    "cache_read_input_tokens": 47700,
+    "output_tokens": 7998,
     "output_tokens_details": {
-      "thinking_tokens": 10097
+      "thinking_tokens": 5576
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 5090,
+      "ephemeral_1h_input_tokens": 9196,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 11160,
-        "cache_read_input_tokens": 13629,
-        "cache_creation_input_tokens": 748,
+        "output_tokens": 3500,
+        "cache_read_input_tokens": 14717,
+        "cache_creation_input_tokens": 4103,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 748
+          "ephemeral_1h_input_tokens": 4103
         },
         "type": "message"
       }
@@ -40,16 +40,16 @@
   "modelUsage": {
     "claude-haiku-5-5": {
       "inputTokens": 8,
-      "outputTokens": 12314,
-      "cacheReadInputTokens": 44850,
-      "cacheCreationInputTokens": 5090,
+      "outputTokens": 7998,
+      "cacheReadInputTokens": 47700,
+      "cacheCreationInputTokens": 9196,
       "webSearchRequests": 0,
-      "costUSD": 0.007624299999999999,
+      "costUSD": 0.006316,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 10097,
+      "thinkingTokens": 5576,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 5090,
+      "cacheCreationEphemeral1hInputTokens": 9196,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -85,17 +85,17 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 10,
+  "num_turns": 11,
   "subtype": "success",
   "api_error_status": null,
-  "result": "**Conclusion.** Aelita recommends batch upserts in `sync/crm_client.py`, not backoff alone. Backoff alone can't finish the work: at 100 requests per minute, 46,800 contacts need 7.8 hours, and the job has a 2-hour deadline.\n\n**Timeline without the fix**\n\n1. **Start.** `run_sync.main` loads 46,800 changed contacts and starts 8 workers. On 29 September the same job sent 1,140 contacts with no failures.\n2. **Requests.** Each worker sends one `PUT /v2/contacts/{external_id}` per contact. The key allows 100 requests per minute.\n3. **Limit.** Juniper returns 429 on about 300 of 400 requests each minute. About 100 succeed.\n4. **Swallowed error.** `sync_one` logs a warning and returns. It doesn't sleep on the `Retry-After: 60` header, and it doesn't call `mark_synced`. The contact stays pending.\n5. **Failure.** The job stops at the 2-hour deadline with 11,940 upserted. About 75% of contacts, 34,860, are still unsent.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. **Batch request.** `upsert_batch` sends 100 contacts in one `POST /v2/contacts:batchUpsert`. Juniper counts that as one request.\n3. **Volume.** 468 calls cover 46,800 contacts. At 5 to 7 seconds per call, 8 workers finish in about 6 minutes.\n4. **Result check.** `sync_one` marks synced only the contacts whose per-contact result is a success.\n5. **Outcome.** The job sends every contact within the deadline. Failed contacts stay pending for the next run.\n\n**What changes**\n\n- `sync/crm_client.py`: old behaviour is one PUT per contact in `upsert_contact`. New behaviour is an added `upsert_batch(contacts)` that posts up to 100 contacts and returns per-contact results. Add your planned backoff here too, honoring `Retry-After`, as a guard against rare 429s.\n- `sync/run_sync.py`: old behaviour is `sync_one` upserting and marking one contact. New behaviour is splitting contacts into chunks of 100, calling `upsert_batch` per chunk, and marking each successful contact.\n\n**Recommendation.** Aelita recommends batch upserts, because they remove the cause: 46,800 requests become 468. The two November expos add about 80,000 contacts, which batches carry in about 8 minutes of quota. The risk is a misread partial failure. A contact marked synced without a real success never reaches Juniper. This is a two-way decision. Reverting `sync/crm_client.py` and `sync/run_sync.py` undoes it. The `synced_at` values already written are harmless, because a re-sync only resends them.\n\n**Alternative: backoff plus a longer deadline.** This is your plan, with `activeDeadlineSeconds` in `deploy/cron.yaml` raised from 7200 to 28800. It needs no batch format. It costs 8 hours of the key's full quota every night, and other clients on that key wait. It becomes the primary when batch responses can't report per-contact results. It is two-way: reverting `deploy/cron.yaml` undoes it.\n\n**Alternative: enterprise tier.** It allows 1,000 requests per minute for 1,450 USD per month, and per-contact upserts would finish in about 47 minutes. It is one-way: it is a recurring cost with a 3-week lead time, and cancelling it later means a contract change. It becomes the primary when the expos outgrow batches or other systems share the key.\n\n**Question.** The batch response format is unverified. The repo and `docs/juniper-api.md` say the response \"lists the result per contact\" but give no schema. Can you paste a sample response from `POST /v2/contacts:batchUpsert` that includes one failed contact?",
-  "ttft_ms": 2483,
+  "result": "**Conclusion.** Backoff alone will not fix this. The job makes one request per contact, and Juniper allows 100 requests per minute. Aelita recommends sending contacts in batches of 100 with `POST /v2/contacts:batchUpsert`.\n\n**Timeline without the fix**\n\n1. **Cron.** At 01:00 UTC, `tidepool-sync` starts with 46,800 changed contacts.\n2. **Workers.** Eight workers in `sync/run_sync.py` send one `PUT /v2/contacts/{external_id}` per contact.\n3. **Limit.** Juniper allows 100 requests per minute per key. Above that, it returns 429.\n4. **Log.** At 01:01, the job sent 398 requests in 60 s. 298 returned 429, so about 100 succeeded.\n5. **Skip.** `sync_one` logs the 429 as a warning and returns. The contact stays unsynced.\n6. **Deadline.** At 02:59:58, the 2-hour `activeDeadlineSeconds` stops the job: 11,940 upserted, 34,860 pending.\n7. **Failure.** At 100 per minute, 46,800 contacts take about 7.8 hours. The job never catches up.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. **Workers.** Eight workers send 468 batch calls of 100 contacts each.\n3. **Limit.** Each batch call counts as one request. 468 requests fit in about 5 minutes of the limit.\n4. **Duration.** Each batch takes 5 to 7 s. The job takes about 6 minutes.\n5. **Results.** The response lists the result per contact. The client marks only the successful contacts as synced.\n6. **Outcome.** The nightly job finishes well before the deadline, with room for the two November expos.\n\n**What changes**\n\n- `sync/crm_client.py`: old behaviour: `upsert_contact` sends one PUT per contact with `timeout=10`. New behaviour: add `upsert_contacts(batch)` that sends one POST of up to 100 contacts. It raises the timeout to 30 s, and on 429 it waits `Retry-After` (60 s) before retrying. Aelita picks the 30 s timeout.\n- `sync/run_sync.py`: old behaviour: `pool.map(sync_one, contacts)` runs one call per contact. New behaviour: split the contacts into chunks of 100, map the chunks over the pool, and call `mark_synced` only for each contact that the batch result reports as successful.\n\n**Recommendation.** Aelita recommends the batch endpoint, because it cuts the requests from 46,800 to 468 and stays within the current tier. Its cost is about one new function and one changed loop. What can break: the request body and the per-contact result fields of `batchUpsert` are not in `docs/juniper-api.md`. That fact is unverified. It is a two-way decision. Reverting the two files restores the per-contact PUT path, and no data is lost.\n\n**Dropped: exponential backoff on the PUT path.** At 100 per minute, 46,800 requests take 7.8 hours against a 2-hour deadline. Retries also add to the 429 load. `Retry-After` stays as a guard inside the batch client.\n\n**Alternative: enterprise tier.** It allows 1,000 requests per minute, so 46,800 PUTs fit in about 47 minutes without batching. It costs 1,450 USD per month, and Juniper quotes 3 weeks for the change. It is the primary only if the batch body cannot work. It is one-way: it is a new bill, and cancelling it needs a second contract change.\n\n**Decision.** Aelita takes the batch endpoint. **Next step.** Aelita checks the `batchUpsert` body and result fields against the Juniper API reference, then changes `sync/crm_client.py` and `sync/run_sync.py`.",
+  "ttft_ms": 2409,
   "type": "result",
-  "duration_ms": 56060,
-  "uuid": "db7ca4f9-a792-41db-8f74-9c7b9e5d8ac1",
-  "ttft_stream_ms": 2093,
-  "time_to_request_ms": 1209,
-  "first_content_frame_ms": 2093,
+  "duration_ms": 37872,
+  "uuid": "a3fa6bfb-8ca0-4c89-b207-aa9c4fd211dd",
+  "ttft_stream_ms": 1925,
+  "time_to_request_ms": 648,
+  "first_content_frame_ms": 1925,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

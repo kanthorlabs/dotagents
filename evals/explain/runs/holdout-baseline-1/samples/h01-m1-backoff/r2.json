@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 71652,
+  "duration_api_ms": 64332,
   "stop_reason": "end_turn",
-  "session_id": "689438aa-9a69-4eb0-8bbd-245f497aaf30",
-  "total_cost_usd": 0.010516449999999998,
+  "session_id": "c40a508b-abb5-4eb6-b592-732066fbb9e5",
+  "total_cost_usd": 0.00907293,
   "usage": {
     "input_tokens": 8,
-    "cache_creation_input_tokens": 8702,
-    "cache_read_input_tokens": 46325,
-    "output_tokens": 16624,
+    "cache_creation_input_tokens": 9047,
+    "cache_read_input_tokens": 47923,
+    "output_tokens": 13567,
     "output_tokens_details": {
-      "thinking_tokens": 14168
+      "thinking_tokens": 11011
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 8702,
+      "ephemeral_1h_input_tokens": 9047,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 12436,
-        "cache_read_input_tokens": 14364,
-        "cache_creation_input_tokens": 3625,
+        "output_tokens": 9030,
+        "cache_read_input_tokens": 14826,
+        "cache_creation_input_tokens": 3845,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 3625
+          "ephemeral_1h_input_tokens": 3845
         },
         "type": "message"
       }
@@ -40,16 +40,16 @@
   "modelUsage": {
     "claude-haiku-5-5": {
       "inputTokens": 8,
-      "outputTokens": 16624,
-      "cacheReadInputTokens": 46325,
-      "cacheCreationInputTokens": 8702,
+      "outputTokens": 13567,
+      "cacheReadInputTokens": 47923,
+      "cacheCreationInputTokens": 9047,
       "webSearchRequests": 0,
-      "costUSD": 0.010516449999999998,
+      "costUSD": 0.00907293,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 14168,
+      "thinkingTokens": 11011,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 8702,
+      "cacheCreationEphemeral1hInputTokens": 9047,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -88,14 +88,14 @@
   "num_turns": 11,
   "subtype": "success",
   "api_error_status": null,
-  "result": "Exponential backoff won't fix this. Juniper accepts about 100 requests a minute, and tidepool-sync sends one request per contact, so a run clears about 12,000 of 46,800 contacts. Aelita recommends the batch endpoint, `POST /v2/contacts:batchUpsert`, which upserts 100 contacts per request.\n\n**Timeline without the fix, run of 27 Oct**\n\n1. **Start.** `run_sync` loads 46,800 changed contacts and starts 8 workers.\n2. **Requests.** Each worker sends one `PUT /v2/contacts/{external_id}`. The workers send about 400 requests a minute.\n3. **Rejection.** Juniper accepts about 100 a minute. It returns HTTP 429 for the rest, with `Retry-After: 60`.\n4. **No retry.** `upsert_contact` raises. `sync_one` logs a warning and returns. The code never reads `Retry-After`, and the worker moves on to the next contact at once.\n5. **Deadline.** Rejected contacts keep `synced_at` unset. At 02:59:58 the 7,200-second deadline stops the job: 11,940 upserted, 34,860 pending.\n6. **Failure.** At 100 a minute, 46,800 contacts need about 7.8 hours. Each night clears about 12,000. The two November expos add about 80,000 contacts, so the backlog grows.\n\n**Timeline with the fix, diverges at step 2**\n\n2. **Requests.** `run_sync` sends 100-contact chunks. Each of 8 workers sends `POST /v2/contacts:batchUpsert`. The workers send 69 to 96 batches a minute, under the cap of 100.\n3. **Response.** Juniper returns one result per contact. A batch takes 5 to 7 seconds.\n4. **Marking.** `sync_one` calls `mark_synced` for each contact the response accepts. Rejected contacts stay pending.\n5. **Finish.** The run sends 468 batches in about 5 to 7 minutes. It ends far inside the 7,200-second deadline.\n\n**What changes**\n\n- `sync/crm_client.py`: old behaviour: `upsert_contact` sends one `PUT` per contact. New behaviour: `upsert_batch(contacts)` sends one batch of up to 100 contacts, returns the per-contact results, and on 429 waits `Retry-After` and retries up to 3 times. The retry is needed because 8 workers run close to the cap, and a rejected batch would otherwise wait for the next night.\n- `sync/run_sync.py`: old behaviour: `pool.map(sync_one, contacts)` sends one contact per task. New behaviour: split `contacts` into chunks of 100 and map `sync_one` over the chunks.\n\n**Recommendation.** Aelita recommends the batch endpoint, because it removes the cause: one request per contact against a cap of 100 requests a minute. It costs one new function and one chunking step. It clears 46,800 contacts in about 5 to 7 minutes. Two things can break it. The docs do not give the batch request body or the per-contact result shape, so Aelita reads both from Juniper's API reference before coding. It is two-way: restoring the per-contact `PUT` in `upsert_contact` undoes it, and no data is lost because both paths are upserts.\n\n**Dropped: exponential backoff.** It spaces the retries but keeps the cap at 100 contacts a minute. One run still clears about 12,000 contacts.\n\n**Alternative: enterprise tier.** It lifts the cap to 1,000 requests a minute, so per-contact `PUT` fits the deadline. It is one-way: it costs 1,450 USD a month on top of the contract, and Juniper quotes a 3-week lead time. It becomes the primary if the batch body cannot carry the fields that `PUT` sends.\n\n**Open fact.** The 29 Sep run sent 1,140 upserts in about 3 minutes with no 429. That is above 100 a minute, and the files do not explain it. The batch fix works under either limit, so the decision holds.\n\n**Decision.** Aelita takes the batch endpoint. **Next step.** Aelita reads the batch body and result shape from Juniper's API reference, then changes `sync/crm_client.py` and `sync/run_sync.py`.",
-  "ttft_ms": 2624,
+  "result": "**Conclusion.** Backoff alone will not fix this. Each contact costs one request, and Juniper allows 100 requests per minute, so one 2-hour run clears about 12,000 contacts. Aelita recommends the `contacts:batchUpsert` endpoint, which sends 100 contacts per request, with backoff inside the batch call.\n\n**Timeline without the fix**\n\n1. At 01:00 UTC, `run_sync` loads 46,800 changed contacts from `sync/source.py`.\n2. Eight workers in `sync/run_sync.py` send one `PUT /v2/contacts/{external_id}` per contact, with no pause.\n3. After about 100 requests in a minute, Juniper returns HTTP 429 with `Retry-After: 60`. The 27 October log shows about 300 of 400 requests rejected each minute.\n4. `upsert_contact` calls `raise_for_status()`, so each 429 raises. `sync_one` logs a warning and skips `mark_synced`.\n5. The rejected contacts keep `synced_at` NULL, so they stay queued for the next night.\n6. The 7,200 s deadline ends the job at about 02:59 UTC with 11,940 upserted and 34,860 pending.\n7. The job repeats this every night. The Fairhaven backlog needs about four nights, and each November expo adds about three more. The sync cannot keep up.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. Eight workers in `sync/run_sync.py` each send one `POST /v2/contacts:batchUpsert` with up to 100 contacts.\n3. Each batch call takes 5 to 7 seconds. Eight workers make 80 to 96 calls a minute, under the 100 limit.\n4. Juniper returns a result per contact. `run_sync` calls `mark_synced` only for contacts that succeeded.\n5. 46,800 contacts need 468 batch calls, about 5 to 6 minutes. The job finishes far inside its 2-hour deadline.\n\n**What changes**\n\n- `sync/crm_client.py` old behaviour: `upsert_contact` sends one `PUT` per contact. New behaviour: add `upsert_batch(contacts)`. It sends one batch call, waits on `Retry-After` and retries with exponential backoff on HTTP 429, then returns the per-contact results. Leave `upsert_contact` in place.\n- `sync/run_sync.py` old behaviour: `sync_one` sends one contact per task. New behaviour: `main` splits `changed_contacts()` into chunks of 100. A new `sync_batch` marks only the successful contacts as synced.\n\n**Unverified.** The repo does not show the per-contact result fields of `batchUpsert`. The logs also end on 27 October, so I cannot see the current backlog.\n\n**Recommendation.** Aelita recommends the batch endpoint, with backoff inside `upsert_batch`. The limit counts requests, and one batch call carries 100 contacts, so this removes the cause. It costs one new function and per-contact result handling. It can break if the result fields differ from what `sync_batch` expects. It is a two-way decision: reverting `upsert_batch` and the chunking in `run_sync.py` undoes it, and no stored data changes.\n\n**Dropped:** backoff alone in `upsert_contact`. It spreads out the 429s but keeps throughput at 100 contacts per minute, so the 46,800 contacts still need about 8 hours.\n\n**Dropped:** keep single `PUT`s and let the nightly runs catch up. It takes about four nights for the current backlog, and the November expos would stack on top.\n\n**Alternative: enterprise tier.** It allows 1,000 requests per minute for 1,450 USD a month, with about 3 weeks lead time. It is one-way because it adds a bill. It becomes the primary option if the batch endpoint cannot match results to contacts.\n\n**Decision.** Aelita takes the batch endpoint, with backoff inside `upsert_batch`. **Next step.** Aelita confirms the per-contact result fields, then changes `sync/crm_client.py` and `sync/run_sync.py`.",
+  "ttft_ms": 2535,
   "type": "result",
-  "duration_ms": 72414,
-  "uuid": "c647909e-9211-4d6a-82e0-514c64c79b22",
-  "ttft_stream_ms": 2014,
-  "time_to_request_ms": 737,
-  "first_content_frame_ms": 2014,
+  "duration_ms": 64677,
+  "uuid": "c8f472ea-e89a-42b2-ac32-162abc64707f",
+  "ttft_stream_ms": 1997,
+  "time_to_request_ms": 318,
+  "first_content_frame_ms": 1997,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

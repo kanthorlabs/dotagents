@@ -1,32 +1,31 @@
 {
-  "key": "4ef280de39bb9c5f2d29ad33aa144bd7b8e0347cafb6f31adc6d7c26a049bc6c",
-  "cost_usd": 0.025716600000000003,
+  "key": "7eab13f8f82257371eb9651a09fe452638cd681a1f8c63ec764e78520a2bf392",
+  "cost_usd": 0.0211246,
   "reader": {
-    "decision": "Not approving the one-way switch yet. As a stopgap for next month-end, raise `idle_timeout_seconds` in `deploy/gateway.yaml` from 30 to 300, and hold the `documents` task until I know whether clients depend on a 200 CSV and whether emailed links are acceptable.",
-    "decision_reason": "The task breaks any client expecting a 200 CSV and is one-way, and the message does not say whether such clients exist. The timeout change is a single revertible value that covers the current 240-second largest export.",
+    "decision": "Approve the background job with an emailed link, on condition that nothing still reads the CSV from the response body, or that any such client is migrated before the change ships.",
+    "decision_reason": "It removes the 30 s gateway cut and frees workers, while streaming keeps workers pinned, still has the 300 s cap and relies on unverified support. The change is one-way and breaks clients that read the response body, and the message does not say whether any exist.",
     "reconstruction": {
-      "problem": "`export_invoices` builds the whole CSV before sending a byte (18 s query plus 222 s writing for 1.84 million rows), while `gw-billing` closes the connection after 30 s of silence.",
-      "what_breaks": "Large tenants get 504, the worker keeps building for nobody, and at month end all 12 web workers fill up, pushing `/invoices` p99 latency to 9.4 s.",
-      "fix": "The route enqueues a `documents` task and returns 202 with a status URL; the task writes the CSV to a temp file, stores it and emails a signed link valid for 72 hours.",
-      "cost": "One task, one stored file and one email per export; clients expecting a 200 CSV break; accountants lose the direct download; stored files need a retention rule. The `taskq`, `storage` and `mailer` calls are unchecked against the package."
+      "problem": "The CSV export builds the whole file inside the web request and sends no byte for up to 240 s, so gw-billing closes the connection after 30 s of silence.",
+      "what_breaks": "Large tenants such as northfield-accounting get a 504 and the built file is discarded. At month end, workers hit 12/12 busy and /invoices p99 rises to 9.4 s.",
+      "fix": "Enqueue a render_export job on the taskq documents queue, return 202 with a job ID, then build the CSV in the job, upload it and email a signed link.",
+      "cost": "A new job module and a mail step. Accountants get an email link instead of a direct download, and clients that read the CSV from the response body break."
     },
-    "undo_cost": "Restore the synchronous route and clean up the stored files.",
+    "undo_cost": "Restore the inline build in the handler. Files already written to storage and emails already sent stay.",
     "follow_up_questions": [
-      "Does any client or integration depend on `GET /exports/invoices.csv` returning a 200 CSV?",
-      "Is an emailed 72-hour link acceptable to accountants and for this invoice data, or must they get the file on the same click?"
+      "Does any client or integration read the CSV from the /exports/invoices.csv response body, and who owns it?"
     ],
-    "closing_answer": "Not yet. I first need to know whether any client depends on the 200 CSV response and whether accountants can accept an emailed link. Meanwhile, raise the gateway idle timeout to 300 seconds as a stopgap."
+    "closing_answer": "Yes, I approve the background job with an email link, provided no client depends on the CSV in the response body or those clients are migrated first."
   },
   "raw": {
-    "duration_api_ms": 5256,
+    "duration_api_ms": 4334,
     "stop_reason": "tool_use",
-    "session_id": "405f6879-ab4c-4115-89cb-17a24d88ae90",
-    "total_cost_usd": 0.025716600000000003,
+    "session_id": "f84f17fa-d41e-408e-a6dc-53defa9e6811",
+    "total_cost_usd": 0.0211246,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4388,
+      "cache_creation_input_tokens": 3630,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 787,
+      "output_tokens": 631,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -36,19 +35,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4388,
+        "ephemeral_1h_input_tokens": 3630,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 787,
+          "output_tokens": 631,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4388,
+          "cache_creation_input_tokens": 3630,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4388
+            "ephemeral_1h_input_tokens": 3630
           },
           "type": "message"
         }
@@ -59,16 +58,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 787,
+        "outputTokens": 631,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4388,
+        "cacheCreationInputTokens": 3630,
         "webSearchRequests": 0,
-        "costUSD": 0.025716600000000003,
+        "costUSD": 0.0211246,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4388,
+        "cacheCreationEphemeral1hInputTokens": 3630,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -107,30 +106,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Not approving the one-way switch yet. As a stopgap for next month-end, raise `idle_timeout_seconds` in `deploy/gateway.yaml` from 30 to 300, and hold the `documents` task until I know whether clients depend on a 200 CSV and whether emailed links are acceptable.\",\"decision_reason\":\"The task breaks any client expecting a 200 CSV and is one-way, and the message does not say whether such clients exist. The timeout change is a single revertible value that covers the current 240-second largest export.\",\"reconstruction\":{\"problem\":\"`export_invoices` builds the whole CSV before sending a byte (18 s query plus 222 s writing for 1.84 million rows), while `gw-billing` closes the connection after 30 s of silence.\",\"what_breaks\":\"Large tenants get 504, the worker keeps building for nobody, and at month end all 12 web workers fill up, pushing `/invoices` p99 latency to 9.4 s.\",\"fix\":\"The route enqueues a `documents` task and returns 202 with a status URL; the task writes the CSV to a temp file, stores it and emails a signed link valid for 72 hours.\",\"cost\":\"One task, one stored file and one email per export; clients expecting a 200 CSV break; accountants lose the direct download; stored files need a retention rule. The `taskq`, `storage` and `mailer` calls are unchecked against the package.\"},\"undo_cost\":\"Restore the synchronous route and clean up the stored files.\",\"follow_up_questions\":[\"Does any client or integration depend on `GET /exports/invoices.csv` returning a 200 CSV?\",\"Is an emailed 72-hour link acceptable to accountants and for this invoice data, or must they get the file on the same click?\"],\"closing_answer\":\"Not yet. I first need to know whether any client depends on the 200 CSV response and whether accountants can accept an emailed link. Meanwhile, raise the gateway idle timeout to 300 seconds as a stopgap.\"}",
+    "result": "{\"decision\":\"Approve the background job with an emailed link, on condition that nothing still reads the CSV from the response body, or that any such client is migrated before the change ships.\",\"decision_reason\":\"It removes the 30 s gateway cut and frees workers, while streaming keeps workers pinned, still has the 300 s cap and relies on unverified support. The change is one-way and breaks clients that read the response body, and the message does not say whether any exist.\",\"reconstruction\":{\"problem\":\"The CSV export builds the whole file inside the web request and sends no byte for up to 240 s, so gw-billing closes the connection after 30 s of silence.\",\"what_breaks\":\"Large tenants such as northfield-accounting get a 504 and the built file is discarded. At month end, workers hit 12/12 busy and /invoices p99 rises to 9.4 s.\",\"fix\":\"Enqueue a render_export job on the taskq documents queue, return 202 with a job ID, then build the CSV in the job, upload it and email a signed link.\",\"cost\":\"A new job module and a mail step. Accountants get an email link instead of a direct download, and clients that read the CSV from the response body break.\"},\"undo_cost\":\"Restore the inline build in the handler. Files already written to storage and emails already sent stay.\",\"follow_up_questions\":[\"Does any client or integration read the CSV from the /exports/invoices.csv response body, and who owns it?\"],\"closing_answer\":\"Yes, I approve the background job with an email link, provided no client depends on the CSV in the response body or those clients are migrated first.\"}",
     "structured_output": {
-      "decision": "Not approving the one-way switch yet. As a stopgap for next month-end, raise `idle_timeout_seconds` in `deploy/gateway.yaml` from 30 to 300, and hold the `documents` task until I know whether clients depend on a 200 CSV and whether emailed links are acceptable.",
-      "decision_reason": "The task breaks any client expecting a 200 CSV and is one-way, and the message does not say whether such clients exist. The timeout change is a single revertible value that covers the current 240-second largest export.",
+      "decision": "Approve the background job with an emailed link, on condition that nothing still reads the CSV from the response body, or that any such client is migrated before the change ships.",
+      "decision_reason": "It removes the 30 s gateway cut and frees workers, while streaming keeps workers pinned, still has the 300 s cap and relies on unverified support. The change is one-way and breaks clients that read the response body, and the message does not say whether any exist.",
       "reconstruction": {
-        "problem": "`export_invoices` builds the whole CSV before sending a byte (18 s query plus 222 s writing for 1.84 million rows), while `gw-billing` closes the connection after 30 s of silence.",
-        "what_breaks": "Large tenants get 504, the worker keeps building for nobody, and at month end all 12 web workers fill up, pushing `/invoices` p99 latency to 9.4 s.",
-        "fix": "The route enqueues a `documents` task and returns 202 with a status URL; the task writes the CSV to a temp file, stores it and emails a signed link valid for 72 hours.",
-        "cost": "One task, one stored file and one email per export; clients expecting a 200 CSV break; accountants lose the direct download; stored files need a retention rule. The `taskq`, `storage` and `mailer` calls are unchecked against the package."
+        "problem": "The CSV export builds the whole file inside the web request and sends no byte for up to 240 s, so gw-billing closes the connection after 30 s of silence.",
+        "what_breaks": "Large tenants such as northfield-accounting get a 504 and the built file is discarded. At month end, workers hit 12/12 busy and /invoices p99 rises to 9.4 s.",
+        "fix": "Enqueue a render_export job on the taskq documents queue, return 202 with a job ID, then build the CSV in the job, upload it and email a signed link.",
+        "cost": "A new job module and a mail step. Accountants get an email link instead of a direct download, and clients that read the CSV from the response body break."
       },
-      "undo_cost": "Restore the synchronous route and clean up the stored files.",
+      "undo_cost": "Restore the inline build in the handler. Files already written to storage and emails already sent stay.",
       "follow_up_questions": [
-        "Does any client or integration depend on `GET /exports/invoices.csv` returning a 200 CSV?",
-        "Is an emailed 72-hour link acceptable to accountants and for this invoice data, or must they get the file on the same click?"
+        "Does any client or integration read the CSV from the /exports/invoices.csv response body, and who owns it?"
       ],
-      "closing_answer": "Not yet. I first need to know whether any client depends on the 200 CSV response and whether accountants can accept an emailed link. Meanwhile, raise the gateway idle timeout to 300 seconds as a stopgap."
+      "closing_answer": "Yes, I approve the background job with an email link, provided no client depends on the CSV in the response body or those clients are migrated first."
     },
-    "ttft_ms": 5847,
+    "ttft_ms": 4703,
     "type": "result",
-    "duration_ms": 5864,
-    "uuid": "31ee1a6a-3f5d-4059-ac1a-e4ea3ff529f5",
-    "ttft_stream_ms": 1532,
-    "time_to_request_ms": 608,
-    "first_content_frame_ms": 1532,
+    "duration_ms": 4711,
+    "uuid": "2b077da8-7bff-42cb-bca5-465e2f4d1980",
+    "ttft_stream_ms": 1153,
+    "time_to_request_ms": 378,
+    "first_content_frame_ms": 1153,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

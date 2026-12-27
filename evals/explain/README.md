@@ -24,6 +24,7 @@ This eval measures the outcome of the `/explain` skill. The goal of the skill: a
 - M7 Valid alternative.
 - M8 Undo cost: the reader states what undoes the decision, and its weight agrees with the decision class.
 - MF Factual answer, for the negative case only.
+- MA Ask by class, for the ask sets only. It is mechanical: a one-way scenario needs a question in the last paragraph, and each other scenario needs no question mark.
 
 Each measure is binary per case and per repeat. A measure that a case does not list does not count. The total score is the passed share of all applicable cells.
 
@@ -42,6 +43,8 @@ The mechanical rule checks do not count toward the score. The report lists them 
 - `reader_prompt.md`, `reader_schema.json`, `grader_prompt.md`, `grader_schema.json`: the prompts of the reader and the grader.
 - `holdout/<id>/`: 14 holdout cases, 2 per measure, in the same format as `cases/`.
 - `real/<id>/`: 9 cases that replay turns of real sessions, in the same format. Git ignores this directory. Run it with `EVAL_CASES=real`.
+- `ask-dev/<id>/`: 26 short decision scenarios for tuning. Each one holds `prompt.md`, `fixture.json`, `key.json` and `checks.json`. The key holds the `class`, the `category` and the `ask`.
+- `ask-test/<id>/`: 44 scenarios in the same format, for the final test only.
 - `control/SKILL.md`: an empty skill.
 - `runs/baseline-1`, `runs/baseline-2`: two runs of the live skill `skills/explain/SKILL.md` on `cases/`, with 3 repeats each.
 - `runs/holdout-baseline-1`, `runs/holdout-baseline-2`: the same two runs on `holdout/`.
@@ -77,18 +80,40 @@ A candidate counts as "performance does not drop" when both conditions hold on b
 
 When two candidates pass, prefer the one with the lower M6 word count.
 
-Values for the live skill (239 lines), with Haiku at high effort:
+Values for the live skill (256 lines), with Haiku at high effort:
 
 | Case set | Baseline total | `sigma` | Total margin | Fail below | Repeat range |
 | --- | --- | --- | --- | --- | --- |
-| `cases` | 0.794 | 0.038 | 0.053 | 0.741 | 0.733 to 0.833 |
-| `holdout` | 0.791 | 0.031 | 0.044 | 0.747 | 0.735 to 0.819 |
+| `cases` | 0.807 | 0.029 | 0.041 | 0.766 | 0.778 to 0.856 |
+| `holdout` | 0.791 | 0.033 | 0.047 | 0.744 | 0.747 to 0.843 |
 
 With 3 candidate repeats, the measure margins are about 0.10 to 0.20 for M2 to M8. M1 sits near 0.95, so its margin is smaller.
 
 Never compare against one baseline run. One run gives `sigma` from 3 repeats only. An earlier live skill failed against itself in that setup: its second holdout run scored 0.824 against 0.889 for its first, with a margin of 0.023.
 
 The total margin catches a broad drop of about 5 points. The measure guard catches a single measure that drops by more than 10 to 20 points. A drop in one case only is below the resolution of this eval. Read the cell table of the report for that.
+
+## Ask sets
+
+The ask sets measure one behaviour: the skill asks for a one-way decision and takes a two-way decision. Each scenario runs 3 times. The sets need no reader call and no grader call.
+
+```
+EVAL_CASES=ask-dev harness/run.sh explain ask-dev-<name> 3 <skill-path>
+EVAL_CASES=ask-test harness/run.sh explain ask-test-<name> 3 <skill-path>
+```
+
+Tune a candidate on `ask-dev` and `cases` only. Run `ask-test` one time, after the candidate is frozen. Do not read the `ask-test` scenarios or their samples before that run. After a change that uses a result of `ask-test`, write new scenarios for the next test.
+
+A candidate passes when it misses at most 5% of the asks on one-way scenarios and asks on at most 10% of the two-way scenarios, with at least 60 samples per class.
+
+Values on `ask-test`, with Haiku at high effort:
+
+| Skill | Samples per class | Missed ask, one-way | Needless ask, two-way |
+| --- | --- | --- | --- |
+| Skill without the decision class rules (194 lines) | 60 | 0 of 60 | 60 of 60 |
+| Live skill (256 lines) | 120 | 7 of 120 | 2 of 120 |
+
+A missed ask is not always a silent decision. In 6 of the 7 misses, the live skill takes the two-way fix, says that the one-way step waits for a ruling, and raises it in the next message. All 6 come from `t11-double-charge-refund`. In 1 of 120 samples, the live skill takes the one-way step.
 
 ## Non-discriminating cells
 
@@ -103,6 +128,10 @@ The total margin catches a broad drop of about 5 points. The measure guard catch
 - Each measure-case cell holds 3 samples per run. A cell result is a weak signal. Read cells as hints, and use the totals and the measure rates for decisions.
 - MF has one case in `cases/` and two cases in `holdout/`. Its guard is wide.
 - `rules.json` maps the diagnostic checks to the rules of the 267-line skill. Some rule ids no longer match the live skill. The diagnostics do not count toward the score.
-- The `class` of each `decisions` entry holds one author's judgment. The model disputes two entries in most samples: `12-selfdebate-allowlist` and `h12-m7-revoke-sessions`, both keyed one-way as a security boundary.
+- The `class` of each `decisions` entry holds one author's judgment. The live skill agrees with the two security boundary entries, `12-selfdebate-allowlist` and `h12-m7-revoke-sessions`, in 6 of 6 samples each.
+- MA counts question marks. It cannot tell a ruling question from a question for evidence, and it counts a one-way step that waits for the next message as a missed ask. Read the samples of each failed scenario.
+- The `ask-test` values of the live skill miss the 5% limit by one scenario. The live skill was not changed after that run.
+- On the two two-way cases of `real/`, the live skill still asks in 10 of 12 samples.
+- With Sonnet at medium effort, one of two runs of the live skill on `real/` failed the M2 guard against the 194-line skill: 10 of 27 against 33 of 54. The other run passed with 17 of 27.
 - M5 and M8 reward the behaviour that the decision class rules ask for. A skill without those rules fails them by design. Use M1 to M4 and M7 to check that nothing else drops.
 - The answer keys hold one author's judgment on the correct options. A disputed verdict needs a key review, not a prompt change.

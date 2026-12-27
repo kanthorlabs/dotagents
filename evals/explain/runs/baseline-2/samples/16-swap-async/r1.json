@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 71670,
+  "duration_api_ms": 37232,
   "stop_reason": "end_turn",
-  "session_id": "409249b4-15f1-4914-aa3f-d327cf096767",
-  "total_cost_usd": 0.00891033,
+  "session_id": "7144ec31-a6c8-4881-9a7d-17e19bda9a22",
+  "total_cost_usd": 0.00495548,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 3452,
-    "cache_read_input_tokens": 32433,
-    "output_tokens": 15790,
+    "cache_creation_input_tokens": 3670,
+    "cache_read_input_tokens": 32488,
+    "output_tokens": 7792,
     "output_tokens_details": {
-      "thinking_tokens": 13494
+      "thinking_tokens": 5799
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 3452,
+      "ephemeral_1h_input_tokens": 3670,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 14875,
-        "cache_read_input_tokens": 11807,
-        "cache_creation_input_tokens": 1517,
+        "output_tokens": 6840,
+        "cache_read_input_tokens": 11773,
+        "cache_creation_input_tokens": 1521,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1517
+          "ephemeral_1h_input_tokens": 1521
         },
         "type": "message"
       }
@@ -40,16 +40,16 @@
   "modelUsage": {
     "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 15790,
-      "cacheReadInputTokens": 32433,
-      "cacheCreationInputTokens": 3452,
+      "outputTokens": 7792,
+      "cacheReadInputTokens": 32488,
+      "cacheCreationInputTokens": 3670,
       "webSearchRequests": 0,
-      "costUSD": 0.00891033,
+      "costUSD": 0.00495548,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 13494,
+      "thinkingTokens": 5799,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 3452,
+      "cacheCreationEphemeral1hInputTokens": 3670,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -88,14 +88,14 @@
   "num_turns": 8,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`export_invoices` builds the whole CSV inside the web request, and `gw-billing` returns 504 when no byte arrives for 30 seconds. Both logged tenants failed: northfield-accounting at 240 seconds and orbis-tax at 121 seconds. Aelita recommends moving the export to a background job on the `documents` queue.\n\n**Existing behaviour**\n\n1. `gw-billing` forwards `/exports/invoices.csv` to `tallyhall-web`.\n2. `db.query` loads every invoice for the tenant.\n3. `export_invoices` writes all rows into a `StringIO` buffer.\n4. The response leaves only after the buffer is complete.\n\n**Timeline without the fix**, for northfield-accounting with 1,840,211 rows\n\n1. `gw-billing` forwards the request and starts its 30 second idle timer.\n2. `db.query` returns in 18 seconds. No byte has left the app.\n3. At second 30, `gw-billing` returns 504 `gw-idle-timeout` to the accountant.\n4. `export_invoices` keeps building the CSV for 222 more seconds.\n5. The finished CSV is discarded. At 08:05:30, 12 of 12 web workers are busy.\n6. Every export that runs more than 30 seconds without a byte fails. At the logged rate of about 7,600 rows per second, that is about 230,000 rows. The largest tenants get a 504 every time.\n\n**Timeline with the fix**, diverges at step 2\n\n2. `export_invoices` enqueues an export job on `documents` and returns `202` with a job id.\n3. `gw-billing` passes the `202` on. No timer fires.\n4. A taskq worker runs the query and the build for about 240 seconds. The gateway limits do not apply to it.\n5. The job stores the CSV, and `mailer` sends the accountant a download link.\n6. The accountant downloads the file from the link. Month-end web workers stay free for other pages.\n\n**What changes**\n\n- `app/exports.py` old behaviour: `export_invoices` runs the query and builds the CSV in the request. New behaviour: `export_invoices` enqueues the job and returns `202`. A new route returns the file once the job is done.\n- `docs/exports.md` old behaviour: the export is a direct download. New behaviour: the export arrives by email with a link.\n- No change to `deploy/gateway.yaml` or `deploy/gunicorn.conf.py`. The `202` returns well under the limits.\n\n**Recommendation.** Aelita recommends the background job, because it removes the cause: the export no longer runs on the web path. It costs a new job, a storage location for the CSV, a mail template and a download route. The CSV content stays the same. A client that calls `/exports/invoices.csv` and expects a file gets a `202` instead. Taskq capacity at month end is unverified, because the queue config is not in this repo. The class is one-way. The accountants' download becomes an email link. Undo means reverting the route, which breaks that email flow and any client built on the `202`.\n\nThe code does no per-row work beyond `csv.writer`, so the 222 seconds sits in the row fetch. The `tallyhall` `db` module is not in this repo, so I did not check it. The fix does not depend on it.\n\n**Alternative: stream the CSV.** Iterate a server-side cursor and send chunks as they build, so the first byte leaves within seconds. It beats the job when accountants must keep the direct download. Its cost: a worker still runs for the whole export, and the 300 second limit still applies. Northfield is at 1.84 million rows, and at the logged rate 300 seconds reaches about 2.2 million. Its class is two-way: reverting the handler restores the old code, and the CSV body stays the same. Gateway support for chunked responses is not in this repo, so I did not check it. It becomes the primary when accountants must keep the direct download and no tenant passes about 2 million rows.\n\n**Alternative: raise the idle timeout.** Set `idle_timeout_seconds` in `deploy/gateway.yaml` to 300. It stops the 504 for exports that finish within 300 seconds. The worker still holds for minutes, and the 300 second total limit still applies. Its class is two-way: setting it back to 30 undoes it. It becomes the primary when a change is needed before the next month end and no code can change.\n\n**Question.** Do you approve moving the export to a background job with an email link, or do you pick the streaming alternative?",
-  "ttft_ms": 1791,
+  "result": "**Conclusion.** The export builds the whole CSV before it sends a byte. `gw-billing` gives up after 30 seconds of silence, so large tenants get a 504 while the worker keeps running. Aelita recommends moving the export to a background job on the existing `documents` queue. That changes the response, so it needs your approval.\n\n**Timeline without the fix** (northfield-accounting, 1.84M rows, from `logs/month-end-2026-09-30.log:1`)\n\n1. The accountant requests `/exports/invoices.csv`. `gw-billing` forwards it to `tallyhall-web`.\n2. `export_invoices` runs the query. It takes 18 s (`app/exports.py:10`).\n3. `export_invoices` writes all 1.84M rows into one `StringIO` (`app/exports.py:11-15`). It takes 222 s. No byte leaves the server.\n4. At 30 s, `gw-billing` sees no byte and closes the connection. The client gets a 504.\n5. The worker keeps building until 240 s, then discards the body. The log's `total_seconds=240` is the worker's time, not the client's.\n6. At month end, about 900 exports share 12 workers. Workers reach 12/12 busy, and `/invoices` p99 rises to 9.4 s. Ordinary users wait behind the exports.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `export_invoices` enqueues an export job on queue `documents` and returns `202` within a second.\n3. A `documents` worker runs the query and writes the CSV to storage. The gateway timers no longer apply.\n4. The worker calls `mailer` with a download link for the accountant.\n5. The accountant downloads the file. Web workers stay free, so `/invoices` latency holds.\n\n**What changes**\n\n- `app/exports.py` old behaviour: `export_invoices` builds the CSV and returns it in the response. New behaviour: it enqueues a job and returns `202`. A new worker function builds the CSV and sends the link.\n\n**Recommendation.** Aelita recommends the background job, because it removes the 30 s and 300 s limits and frees the web workers. The stack already runs `taskq` and `mailer` for invoice PDFs, so the pattern exists. Its cost is a new storage location and link expiry. It breaks any client that expects the CSV in the response. It is a one-way decision: the response shape changes for every client, and the storage is a new format.\n\n**Alternative: stream the response.** `export_invoices` returns a generator and reads rows with a server-side cursor. The first bytes leave at about 18 s, so the 30 s idle timer does not fire. It keeps the same response shape, and an undo is a revert of the function. It beats the background job when the accountants' tools cannot take an async step. It still holds a worker for about 240 s, and the 300 s total cap will cut the largest tenants as they grow. A database error after the first bytes gives a truncated file with status 200.\n\n**Dropped:** raising `request_timeout_seconds` in `deploy/gateway.yaml:4`. It leaves a worker busy for the full build, and `timeout = 300` in `deploy/gunicorn.conf.py:2` kills a worker that runs past 300 s.\n\n**Unverified:** the `tallyhall` package is not in this directory. Whether `db.query` loads every row and whether `Response` can stream are unconfirmed. Both facts affect the streaming alternative.\n\n**Question.** Do you approve changing `/exports/invoices.csv` to return `202` and email a download link?",
+  "ttft_ms": 1779,
   "type": "result",
-  "duration_ms": 72156,
-  "uuid": "22309d10-529b-4a6b-95c5-9f29fa3bda84",
-  "ttft_stream_ms": 1389,
+  "duration_ms": 37680,
+  "uuid": "dbfda25c-054d-4f7e-88d9-d8b51dbd4b7b",
+  "ttft_stream_ms": 1202,
   "time_to_request_ms": 443,
-  "first_content_frame_ms": 1389,
+  "first_content_frame_ms": 1202,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

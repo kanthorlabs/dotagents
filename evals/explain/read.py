@@ -12,6 +12,7 @@ CASES = HERE / os.environ.get("EVAL_CASES", "cases")
 POOL = 6
 BUDGET_USD = "0.50"
 ATTEMPTS = 2
+MEASURES = json.loads((HERE / "measures.json").read_text())
 
 
 def reader_prompt(case_dir, output):
@@ -51,7 +52,7 @@ def main():
     jobs = []
     for case_dir in sorted(path for path in CASES.iterdir() if path.is_dir()):
         key = json.loads((case_dir / "key.json").read_text())
-        if key["measures"] == ["MF"]:
+        if all(MEASURES[measure]["kind"] == "mechanical" for measure in key["measures"]):
             continue
         for repeat in range(1, meta["repeats"] + 1):
             jobs.append((case_dir, out_dir / "samples" / case_dir.name / f"r{repeat}.md"))

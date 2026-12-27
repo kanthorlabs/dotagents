@@ -101,6 +101,8 @@ def measure_results(case, sample_path, output):
             results[measure] = factual_measure(key, output)
         elif measure == "M5" and key["closing_decision"] == "none":
             results[measure] = mechanical.run("no_question", output, {})
+        elif measure == "MA":
+            results[measure] = mechanical.run("right_ask", output, {"ask": key["ask"]})
     measures = judged_measures(key)
     cost = 0.0
     if measures:

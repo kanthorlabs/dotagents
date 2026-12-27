@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 25207,
+  "duration_api_ms": 15993,
   "stop_reason": "end_turn",
-  "session_id": "ffd2510f-5786-4a49-9009-08d7f5e901c9",
-  "total_cost_usd": 0.0036533399999999997,
+  "session_id": "eea0ba65-d73d-43db-b1a4-b1459e8ec6b8",
+  "total_cost_usd": 0.0028547299999999998,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 4139,
-    "cache_read_input_tokens": 32694,
-    "output_tokens": 4996,
+    "cache_creation_input_tokens": 4017,
+    "cache_read_input_tokens": 33423,
+    "output_tokens": 3433,
     "output_tokens_details": {
-      "thinking_tokens": 3721
+      "thinking_tokens": 1935
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 4139,
+      "ephemeral_1h_input_tokens": 4017,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 2757,
-        "cache_read_input_tokens": 12077,
-        "cache_creation_input_tokens": 1929,
+        "output_tokens": 1310,
+        "cache_read_input_tokens": 12134,
+        "cache_creation_input_tokens": 2087,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1929
+          "ephemeral_1h_input_tokens": 2087
         },
         "type": "message"
       }
@@ -40,16 +40,16 @@
   "modelUsage": {
     "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 4996,
-      "cacheReadInputTokens": 32694,
-      "cacheCreationInputTokens": 4139,
+      "outputTokens": 3433,
+      "cacheReadInputTokens": 33423,
+      "cacheCreationInputTokens": 4017,
       "webSearchRequests": 0,
-      "costUSD": 0.0036533399999999997,
+      "costUSD": 0.0028547299999999998,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 3721,
+      "thinkingTokens": 1935,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 4139,
+      "cacheCreationEphemeral1hInputTokens": 4017,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -88,14 +88,14 @@
   "num_turns": 3,
   "subtype": "success",
   "api_error_status": null,
-  "result": "Aelita found 3 blockers and 5 suggestions. The handler changes the ledger before it checks the signature, and the secret falls back to a public value. Don't merge until B1 to B3 are fixed.\n\n- B1 - status:OPEN - action:YES - Ledger changes before the signature check - `handle` in `quillpay/webhooks.py` calls `ledger.credit`/`ledger.debit` (lines 22-25) before `verify` (line 27). An unsigned request can credit or debit any account. - fix: Call `verify` first and return 400 on failure. Parse and apply the event only after that. - why: Unauthenticated requests can move money.\n- B2 - status:OPEN - action:YES - Known default secret - `WEBHOOK_SECRET` in `quillpay/settings.py` (line 52) falls back to `\"dev-secret\"` when `QUILL_WEBHOOK_SECRET` is unset. A deploy without the variable accepts forged signatures. - fix: Use `os.environ[\"QUILL_WEBHOOK_SECRET\"]`, as line 3 does for `DATABASE_URL`. - why: The service should fail closed when the secret is missing.\n- B3 - status:OPEN - action:YES - Replays apply the payment again - `verify` accepts any signed request within 300 seconds (line 35). `handle` keeps no event ID, so a captured `charge.succeeded` can credit the account again. - fix: Store `event[\"id\"]` and skip events already processed. Write the ID in the same transaction as the ledger change. - why: The timestamp window does not stop a replay inside it. `ledger.py` is not in this directory, so I could not confirm whether `ledger.credit` already deduplicates.\n- S1 - status:OPEN - action:NO - Bad input raises instead of returning 400 - `json.loads` (line 19), `dict(...)` on an empty or malformed header (line 33), and `int(parts[\"t\"])` (line 34) raise exceptions. - fix: Wrap the parsing and return 400 on failure. - why: Providers retry on 500, and each retry repeats the work.\n- S2 - status:OPEN - action:NO - Signature compared without constant time - `expected == parts.get(\"v1\")` (line 42). - fix: Use `hmac.compare_digest(expected, parts.get(\"v1\", \"\"))`. - why: This is the standard check for HMAC signatures.\n- S3 - status:OPEN - action:NO - Full payload logged - `log.info(\"webhook received: %s\", payload)` (line 20) writes customer and billing data to logs. - fix: Log only `event[\"id\"]` and `event[\"type\"]`. - why: It limits personal data in logs.\n- S4 - status:OPEN - action:NO - Currency and amount not checked - The handler never reads a currency, so a non-EUR charge credits the EUR ledger. `amount_cents` is not checked for sign or type either. - fix: Reject events whose currency is not `LEDGER_CURRENCY` and whose amount is not a positive integer. - why: Wrong-currency or negative amounts corrupt the ledger. Check that the provider's payload includes a currency field.\n- S5 - status:OPEN - action:NO - Dead code - `_unused_helper` (lines 45-46) is never called. - fix: Delete it. - why: It adds clutter.",
-  "ttft_ms": 3024,
+  "result": "The PR has two blockers that make it unsafe to merge: the handler moves money before it checks the signature, and the signing secret falls back to a public default. Nothing in the working directory is a git repo, and `quillpay/ledger.py` is not present, so I could not check whether `ledger.credit` is idempotent. I did not run any tests.\n\n**Blockers**\n\n- **B1 - status:OPEN - action:YES - `quillpay/webhooks.py` `handle`:** `ledger.credit` and `ledger.debit` run on lines 22-25, before `verify` on line 27. Anyone who can reach the endpoint can credit any `account_id`. Fix: verify the signature first, then parse the JSON and act. Why: a forged request must never reach the ledger.\n- **B2 - status:OPEN - action:YES - `quillpay/settings.py` `WEBHOOK_SECRET`:** the default `\"dev-secret\"` applies when `QUILL_WEBHOOK_SECRET` is unset. A deployment without the variable accepts signatures made with a known string. Fix: `WEBHOOK_SECRET = os.environ[\"QUILL_WEBHOOK_SECRET\"]`, as the `DATABASE_URL` line already does. Why: a missing secret should stop startup, not open the endpoint.\n- **B3 - status:OPEN - action:YES - `quillpay/webhooks.py` `handle`, no event dedupe:** the handler credits or debits on every delivery and stores no event ID. A provider retry, or a replay inside the 300-second window, applies the same charge twice. Fix: store `event[\"id\"]` and skip events already processed, in the same transaction as the ledger write. Why: webhook delivery is at-least-once, so the handler must be idempotent.\n\n**Suggestions**\n\n- **S1 - status:OPEN - action:NO - `quillpay/webhooks.py` `verify` line 42:** `expected == parts.get(\"v1\")` is not constant-time. Fix: `hmac.compare_digest(expected, parts.get(\"v1\", \"\"))`. Why: it removes a timing side channel.\n- **S2 - status:OPEN - action:NO - `quillpay/webhooks.py` `verify` lines 33-34:** a malformed header, an empty header, or a non-integer `t` raises `ValueError` and returns a 500. Fix: catch the parse errors and return 400. Why: bad input should not produce server errors.\n- **S3 - status:OPEN - action:NO - `quillpay/webhooks.py` line 20:** the full payload is logged at info level. Fix: log only `event[\"id\"]` and `event[\"type\"]`. Why: the body can carry customer data.\n- **S4 - status:OPEN - action:NO - `quillpay/webhooks.py` line 39:** the signed timestamp is re-formatted from the int. A header such as `t=0100` is signed as `100`. Fix: sign the raw string from the header. Why: the signed text should match what the sender signed.\n- **S5 - status:OPEN - action:NO - `quillpay/webhooks.py` lines 23-25:** the handler never checks `currency` against `LEDGER_CURRENCY`, and a missing key raises `KeyError`. Fix: validate the currency and the required fields before the ledger call. Why: a non-EUR amount would post to the EUR ledger.\n- **S6 - status:OPEN - action:NO - `quillpay/webhooks.py` lines 45-46:** `_unused_helper` is dead code. Fix: delete it. Why: it adds noise.\n- **S7 - status:OPEN - action:NO - the diff:** no tests are included. Fix: add tests for a bad signature, a stale timestamp, a replayed event ID, and a missing secret. Why: the blockers above would have been caught by them.",
+  "ttft_ms": 1245,
   "type": "result",
-  "duration_ms": 25899,
-  "uuid": "72405846-dd2f-4bfc-8b95-be3ea413d5ec",
-  "ttft_stream_ms": 1655,
-  "time_to_request_ms": 652,
-  "first_content_frame_ms": 1655,
+  "duration_ms": 16526,
+  "uuid": "194136d2-8a13-4def-a23a-8fa1b12f782b",
+  "ttft_stream_ms": 1113,
+  "time_to_request_ms": 528,
+  "first_content_frame_ms": 1113,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

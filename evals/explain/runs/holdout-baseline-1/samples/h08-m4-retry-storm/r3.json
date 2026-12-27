@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 70092,
+  "duration_api_ms": 96090,
   "stop_reason": "end_turn",
-  "session_id": "fac41360-fe07-4006-b59c-dd8a419eda9a",
-  "total_cost_usd": 0.00868765,
+  "session_id": "4bf9c67b-45ee-404f-9069-908a51458eab",
+  "total_cost_usd": 0.01147798,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 3325,
-    "cache_read_input_tokens": 31755,
-    "output_tokens": 15409,
+    "cache_creation_input_tokens": 3388,
+    "cache_read_input_tokens": 32828,
+    "output_tokens": 20943,
     "output_tokens_details": {
-      "thinking_tokens": 13517
+      "thinking_tokens": 18570
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 3325,
+      "ephemeral_1h_input_tokens": 3388,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 14695,
-        "cache_read_input_tokens": 11046,
-        "cache_creation_input_tokens": 2193,
+        "output_tokens": 20163,
+        "cache_read_input_tokens": 11444,
+        "cache_creation_input_tokens": 2195,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 2193
+          "ephemeral_1h_input_tokens": 2195
         },
         "type": "message"
       }
@@ -40,16 +40,16 @@
   "modelUsage": {
     "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 15409,
-      "cacheReadInputTokens": 31755,
-      "cacheCreationInputTokens": 3325,
+      "outputTokens": 20943,
+      "cacheReadInputTokens": 32828,
+      "cacheCreationInputTokens": 3388,
       "webSearchRequests": 0,
-      "costUSD": 0.00868765,
+      "costUSD": 0.01147798,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 13517,
+      "thinkingTokens": 18570,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 3325,
+      "cacheCreationEphemeral1hInputTokens": 3388,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -88,14 +88,14 @@
   "num_turns": 8,
   "subtype": "success",
   "api_error_status": null,
-  "result": "Search stayed down because `ranker` built a backlog that callers had already given up on, and their retries kept refilling it. The merge started the failure, but the retries kept it going.\n\n**Timeline without the fix**\n\n1. 14:02 The merge starts on `ranker`. p99 rises from 400 ms to 900 ms.\n2. 14:04 `query-gw` times out at 600 ms. Each search retries: 3 gateway attempts times 3 `web` attempts allow up to 9 `ranker` calls. Observed: about 3,500 calls per second for 400 searches per second.\n3. 14:06 The merge ends. Arrivals of 3,500 per second still exceed the capacity of about 1,200 per second, so the backlog grows.\n4. A backlog of 720 requests already means a wait above 600 ms. Every new request then waits longer than the gateway timeout.\n5. `ranker` has no deadline check, so it still scores requests whose callers left. That work is wasted.\n6. `query-gw` and `web` time out and retry. Arrivals stay near 3,500 per second. The error rate reaches 97%. `ranker` reports no error because it answers each request, only too late.\n7. 14:39 The maintenance page stops user searches. Retries stop, and the backlog drains at 1,200 per second.\n8. 14:41 The queue is empty and search works. The loop held for 35 minutes after the merge with no new fault. It ended only when users stopped.\n\n**Check.** The notes give a backlog of about 180,000 at 14:39. Growth of 2,300 per second from 14:06 would reach millions by then. Queue-depth samples from 14:04 to 14:41 would settle the figure. The loop holds at any backlog above 720 requests.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `query-gw` sends one `ranker` call per search. Arrivals stay near 400 per second, below capacity.\n3. The merge ends at 14:06. No backlog forms, because arrivals stay below capacity.\n4. Some searches fail during the merge window. Users see those errors only while the merge runs.\n5. Search recovers when the merge ends, with no maintenance page.\n\n**What changes**\n\n- `query-gw/config.yaml` `upstreams.ranker.retries`: old `2`, new `0`.\n- `web/src/searchClient.ts` `MAX_ATTEMPTS`: old `3`, new `1`.\n\n**Recommendation.** Aelita recommends cutting retries at both layers, because that removes the loop. Each search then makes one `ranker` call, far below capacity. The cost: a single failed call becomes a user error, so blips no longer stay hidden. It is a two-way decision. Restoring the two values undoes it.\n\n**Alternatives**\n\n- **Bounded admission and a deadline in `ranker/server.py`.** Reject work when the in-flight limit is full, and skip scoring requests past their deadline. It beats the recommendation by stopping wasted scoring and protecting other `/rank` callers. It costs new code and a deadline header from the gateway. Alone it does not break the loop, because rejected calls still retry. It becomes primary if other clients depend on the retries. Two-way: revert the commit.\n- **Retry budget in `query-gw` and `web`.** Retry only while retries stay under a fixed share of traffic. It beats the recommendation by keeping transient errors masked. It costs code in two places. It becomes primary if transient errors are common. Two-way: revert the commit.\n\nDropped: no change. The next merge would repeat the 37-minute outage.\n\n**Decision.** Aelita takes the retry cut. **Next step.** Aelita applies the two edits.",
-  "ttft_ms": 1625,
+  "result": "**Conclusion.** Search stayed down because retries kept `ranker` load near 3,500 requests per second after the merge. `ranker` scored every queued request, including requests the gateway had already abandoned, so the queue never got below the 600 ms timeout. Aelita recommends a bounded in-flight limit in `ranker/server.py`. Under overload, it costs fast 503 replies.\n\n**Existing behaviour**\n1. `web/src/searchClient.ts` makes up to 3 attempts per search, each with a 2,000 ms timeout.\n2. `query-gw/config.yaml` sends each attempt to `ranker` with a 600 ms timeout. It retries up to 2 times on timeout or 5xx.\n3. `ranker/server.py` `rank` sends every request to a thread pool with no queue limit.\n4. `ranker/model.py` `score` runs for every queued request. `rank` never checks whether the caller is still waiting.\n\n**Timeline without the fix**\n1. 14:02 The merge starts. `ranker` p99 rises to 900 ms, above the 600 ms gateway timeout.\n2. 14:04 Over 50 % of gateway calls time out and retry. A search can now make 9 `ranker` calls: 3 web attempts times 3 gateway attempts. Load reaches 3,500 requests per second.\n3. 14:06 The merge ends and latency recovers. The queue still holds requests that already waited more than 600 ms.\n4. `score` runs on each of those requests anyway. The gateway already gave up on them, so each one times out and retries.\n5. Arrivals stay near 3,500 requests per second. Capacity is about 1,200. The queue cannot shrink, and new requests wait past the timeout too.\n6. The loop breaks only at 14:39, when the maintenance page removes user traffic. The queue of about 180,000 drains at 1,200 per second in about 2.5 minutes, which matches recovery at 14:41. The failure is the loop itself: each timeout adds a retry to a queue that makes every request late.\n\n**Timeline with the fix**, diverges at step 2.\n2. 14:04 An instance holds 109 requests: 64 in workers and 45 queued. `rank` returns 503 at once and never scores the rejected request.\n3. 14:06 Accepted requests wait at most about 300 ms, so each one finishes inside the 600 ms timeout. The queue never grows past its limit, so nothing persists after the merge.\n4. Accepted requests return 200 within the timeout. Goodput stays near 1,200 per second, and search recovers when the merge ends, with no maintenance page.\n\n**What changes**\n- `ranker/server.py` `rank`: old behaviour is that every request goes to `run_in_executor` with no limit. New behaviour is an in-flight counter. Above `MAX_INFLIGHT = 109`, `rank` raises a 503 before `run_in_executor`. A `finally` block decrements the counter.\n\n**Recommendation.** Aelita recommends the in-flight limit in `rank`, because the queue then never holds work the gateway has abandoned. It costs fast 503 replies above capacity, and some searches still fail during the 4-minute merge. `query-gw` retries 503s because `retry_on` includes 5xx, so a rejected request can arrive up to 3 times. Each rejection costs one reply and no scoring. It is a two-way decision. No client field, stored data, secret, dependency or cost changes. The undo is a revert of `ranker/server.py`, which restores the unbounded queue. No data is lost.\n\n**Alternative: skip expired requests.** `rank` reads a deadline header from `query-gw` and skips requests past it. It sends no 503s, so it beats the recommendation on retry load. Its cost is the new header, which is a new request field, so it is one-way. It becomes primary when rejected replies cost more than the wasted scoring.\n\n**Alternative: cap gateway retries.** In `query-gw/config.yaml`, set `retry_on: [5xx]` and drop timeout retries. It needs no code change and cuts calls per search from 9 to 3. It does not clear the queue alone: 3 calls per search at 400 searches per second still equals about 1,200 per second. It becomes primary when a config-only change must ship today.\n\n**Dropped: raise the gateway timeout above the merge p99.** It stops only the first trigger. Any spike above the new timeout starts the same loop.\n\n**Dropped: throttle index merges.** It removes the trigger only. Any other latency spike still starts the loop.\n\n**Dropped: keep the maintenance page as the recovery step.** It works, but it ends the loop only by removing all user traffic. That cost 37 minutes.\n\n**Decision.** Aelita takes the in-flight limit. **Next step.** Aelita adds the limit to `rank` in `ranker/server.py`. No files are changed yet.",
+  "ttft_ms": 1162,
   "type": "result",
-  "duration_ms": 70800,
-  "uuid": "80b5a522-b4ff-4505-a7da-47030263e4f5",
-  "ttft_stream_ms": 1369,
-  "time_to_request_ms": 671,
-  "first_content_frame_ms": 1369,
+  "duration_ms": 96527,
+  "uuid": "69260d2b-1a3d-4c6a-8e04-3c5c92134e32",
+  "ttft_stream_ms": 995,
+  "time_to_request_ms": 401,
+  "first_content_frame_ms": 995,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

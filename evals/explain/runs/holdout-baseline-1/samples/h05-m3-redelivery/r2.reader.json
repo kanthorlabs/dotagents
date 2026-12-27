@@ -1,29 +1,29 @@
 {
-  "key": "d451d3dd350119d446e2a598ccab9d24c75eab3cf795ca96c6db1e49866b2583",
-  "cost_usd": 0.0255426,
+  "key": "6e0a10af91656cc2152f9f3c9ed5f5fa3481128741184413e3ed1e078887ed7e",
+  "cost_usd": 0.0226006,
   "reader": {
-    "decision": "Approve the redelivery change with the `UPSERT_LATEST` guard, on condition that before deploy someone confirms which database errors become `TransientError` from the missing `ingest/db.py` and `ingest/errors.py`.",
-    "decision_reason": "Redelivery removes the all-device stalls, and the guard stops the stale overwrite that redelivery would otherwise introduce. The change is stated to be two-way by reverting the files, and the unverified error mapping is a question about retry versus dead-letter that does not argue for keeping the loop.",
+    "decision": "Approve the JetStream redelivery, conditional on the `read_at` guard in `UPSERT_LATEST` and on non-transient exceptions still going to `ingest.dlq` and being acked.",
+    "decision_reason": "It removes the 62-second stall that holds every device. The two conditions close the stale overwrite of `latest_reading` and the loss of failed messages with no DLQ copy, at the cost of one comparison per upsert.",
     "reconstruction": {
-      "problem": "The hand-written retry loop, with `max_ack_pending: 1`, blocks every device while one failing reading retries, for up to 62 seconds. The log shows 17 such stalls on 26 October 2026.",
-      "what_breaks": "With redelivery as proposed, a later-succeeding old reading can overwrite a newer one in `latest_reading`, so the live map shows an old value until the next reading (about 30 seconds in the example). History stays correct.",
-      "fix": "Use `msg.nak(delay=...)` with `max_ack_pending: 256` and `max_deliver: 6`, dead-letter on the sixth delivery, keep immediate dead-letter for other exceptions, and add `WHERE latest_reading.read_at < EXCLUDED.read_at` to `UPSERT_LATEST`.",
-      "cost": "One comparison per upsert. `latest_reading` writes are no longer strictly sequential. Outages longer than 62 seconds still dead-letter readings, and replay would be manual."
+      "problem": "The hand-written retry loop sleeps up to 62 s with the message unacked, and with max_ack_pending 1 one failing reading stalls readings from every device.",
+      "what_breaks": "With the proposal as written, a redelivered older reading can overwrite a newer one in latest_reading, which the freezer alert reads. Other exceptions also have no rule, so they could end after six tries with no DLQ copy.",
+      "fix": "Use nak with delay and send the sixth failed delivery to ingest.dlq; set max_ack_pending to 256 and max_deliver to 6; delete retry.py; upsert latest_reading only if read_at is not older; keep sending other exceptions to the DLQ with ack.",
+      "cost": "One comparison on each upsert. A device with a wrong clock keeps its later readings out of latest_reading until its clock catches up."
     },
-    "undo_cost": "Revert the three files. The message's change list names four files (including `ingest/store.py` and `deploy/consumer.yaml`), so the count does not match. Recovery of readings already dead-lettered is not stated.",
+    "undo_cost": "Restore `ingest/retry.py`, the old handler and the old consumer values. Messages already in `ingest.dlq` stay there.",
     "follow_up_questions": [],
-    "closing_answer": "I approve the redelivery change with the `UPSERT_LATEST` guard. Before deploy, confirm how database errors map to `TransientError`."
+    "closing_answer": "Yes. I approve the redelivery with the `read_at` guard and the DLQ rule for other exceptions."
   },
   "raw": {
-    "duration_api_ms": 5080,
+    "duration_api_ms": 4703,
     "stop_reason": "tool_use",
-    "session_id": "a2c3c1e5-a8b5-433b-8056-419664cd51f1",
-    "total_cost_usd": 0.0255426,
+    "session_id": "36c0ba1d-e64d-4b20-bbae-742ce2d370f7",
+    "total_cost_usd": 0.0226006,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4327,
+      "cache_creation_input_tokens": 3894,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 794,
+      "output_tokens": 673,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -33,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4327,
+        "ephemeral_1h_input_tokens": 3894,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 794,
+          "output_tokens": 673,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4327,
+          "cache_creation_input_tokens": 3894,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4327
+            "ephemeral_1h_input_tokens": 3894
           },
           "type": "message"
         }
@@ -56,16 +56,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 794,
+        "outputTokens": 673,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4327,
+        "cacheCreationInputTokens": 3894,
         "webSearchRequests": 0,
-        "costUSD": 0.0255426,
+        "costUSD": 0.0226006,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4327,
+        "cacheCreationEphemeral1hInputTokens": 3894,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -104,27 +104,27 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the redelivery change with the `UPSERT_LATEST` guard, on condition that before deploy someone confirms which database errors become `TransientError` from the missing `ingest/db.py` and `ingest/errors.py`.\",\"decision_reason\":\"Redelivery removes the all-device stalls, and the guard stops the stale overwrite that redelivery would otherwise introduce. The change is stated to be two-way by reverting the files, and the unverified error mapping is a question about retry versus dead-letter that does not argue for keeping the loop.\",\"reconstruction\":{\"problem\":\"The hand-written retry loop, with `max_ack_pending: 1`, blocks every device while one failing reading retries, for up to 62 seconds. The log shows 17 such stalls on 26 October 2026.\",\"what_breaks\":\"With redelivery as proposed, a later-succeeding old reading can overwrite a newer one in `latest_reading`, so the live map shows an old value until the next reading (about 30 seconds in the example). History stays correct.\",\"fix\":\"Use `msg.nak(delay=...)` with `max_ack_pending: 256` and `max_deliver: 6`, dead-letter on the sixth delivery, keep immediate dead-letter for other exceptions, and add `WHERE latest_reading.read_at < EXCLUDED.read_at` to `UPSERT_LATEST`.\",\"cost\":\"One comparison per upsert. `latest_reading` writes are no longer strictly sequential. Outages longer than 62 seconds still dead-letter readings, and replay would be manual.\"},\"undo_cost\":\"Revert the three files. The message's change list names four files (including `ingest/store.py` and `deploy/consumer.yaml`), so the count does not match. Recovery of readings already dead-lettered is not stated.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve the redelivery change with the `UPSERT_LATEST` guard. Before deploy, confirm how database errors map to `TransientError`.\"}",
+    "result": "{\"decision\":\"Approve the JetStream redelivery, conditional on the `read_at` guard in `UPSERT_LATEST` and on non-transient exceptions still going to `ingest.dlq` and being acked.\",\"decision_reason\":\"It removes the 62-second stall that holds every device. The two conditions close the stale overwrite of `latest_reading` and the loss of failed messages with no DLQ copy, at the cost of one comparison per upsert.\",\"reconstruction\":{\"problem\":\"The hand-written retry loop sleeps up to 62 s with the message unacked, and with max_ack_pending 1 one failing reading stalls readings from every device.\",\"what_breaks\":\"With the proposal as written, a redelivered older reading can overwrite a newer one in latest_reading, which the freezer alert reads. Other exceptions also have no rule, so they could end after six tries with no DLQ copy.\",\"fix\":\"Use nak with delay and send the sixth failed delivery to ingest.dlq; set max_ack_pending to 256 and max_deliver to 6; delete retry.py; upsert latest_reading only if read_at is not older; keep sending other exceptions to the DLQ with ack.\",\"cost\":\"One comparison on each upsert. A device with a wrong clock keeps its later readings out of latest_reading until its clock catches up.\"},\"undo_cost\":\"Restore `ingest/retry.py`, the old handler and the old consumer values. Messages already in `ingest.dlq` stay there.\",\"follow_up_questions\":[],\"closing_answer\":\"Yes. I approve the redelivery with the `read_at` guard and the DLQ rule for other exceptions.\"}",
     "structured_output": {
-      "decision": "Approve the redelivery change with the `UPSERT_LATEST` guard, on condition that before deploy someone confirms which database errors become `TransientError` from the missing `ingest/db.py` and `ingest/errors.py`.",
-      "decision_reason": "Redelivery removes the all-device stalls, and the guard stops the stale overwrite that redelivery would otherwise introduce. The change is stated to be two-way by reverting the files, and the unverified error mapping is a question about retry versus dead-letter that does not argue for keeping the loop.",
+      "decision": "Approve the JetStream redelivery, conditional on the `read_at` guard in `UPSERT_LATEST` and on non-transient exceptions still going to `ingest.dlq` and being acked.",
+      "decision_reason": "It removes the 62-second stall that holds every device. The two conditions close the stale overwrite of `latest_reading` and the loss of failed messages with no DLQ copy, at the cost of one comparison per upsert.",
       "reconstruction": {
-        "problem": "The hand-written retry loop, with `max_ack_pending: 1`, blocks every device while one failing reading retries, for up to 62 seconds. The log shows 17 such stalls on 26 October 2026.",
-        "what_breaks": "With redelivery as proposed, a later-succeeding old reading can overwrite a newer one in `latest_reading`, so the live map shows an old value until the next reading (about 30 seconds in the example). History stays correct.",
-        "fix": "Use `msg.nak(delay=...)` with `max_ack_pending: 256` and `max_deliver: 6`, dead-letter on the sixth delivery, keep immediate dead-letter for other exceptions, and add `WHERE latest_reading.read_at < EXCLUDED.read_at` to `UPSERT_LATEST`.",
-        "cost": "One comparison per upsert. `latest_reading` writes are no longer strictly sequential. Outages longer than 62 seconds still dead-letter readings, and replay would be manual."
+        "problem": "The hand-written retry loop sleeps up to 62 s with the message unacked, and with max_ack_pending 1 one failing reading stalls readings from every device.",
+        "what_breaks": "With the proposal as written, a redelivered older reading can overwrite a newer one in latest_reading, which the freezer alert reads. Other exceptions also have no rule, so they could end after six tries with no DLQ copy.",
+        "fix": "Use nak with delay and send the sixth failed delivery to ingest.dlq; set max_ack_pending to 256 and max_deliver to 6; delete retry.py; upsert latest_reading only if read_at is not older; keep sending other exceptions to the DLQ with ack.",
+        "cost": "One comparison on each upsert. A device with a wrong clock keeps its later readings out of latest_reading until its clock catches up."
       },
-      "undo_cost": "Revert the three files. The message's change list names four files (including `ingest/store.py` and `deploy/consumer.yaml`), so the count does not match. Recovery of readings already dead-lettered is not stated.",
+      "undo_cost": "Restore `ingest/retry.py`, the old handler and the old consumer values. Messages already in `ingest.dlq` stay there.",
       "follow_up_questions": [],
-      "closing_answer": "I approve the redelivery change with the `UPSERT_LATEST` guard. Before deploy, confirm how database errors map to `TransientError`."
+      "closing_answer": "Yes. I approve the redelivery with the `read_at` guard and the DLQ rule for other exceptions."
     },
-    "ttft_ms": 5508,
+    "ttft_ms": 5064,
     "type": "result",
-    "duration_ms": 5516,
-    "uuid": "797f73d0-0f30-4cd0-abfd-6cb23a53e272",
-    "ttft_stream_ms": 1339,
-    "time_to_request_ms": 436,
-    "first_content_frame_ms": 1339,
+    "duration_ms": 5079,
+    "uuid": "d63d082b-a0e9-4213-9e91-1b3f50336c96",
+    "ttft_stream_ms": 1618,
+    "time_to_request_ms": 377,
+    "first_content_frame_ms": 1618,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

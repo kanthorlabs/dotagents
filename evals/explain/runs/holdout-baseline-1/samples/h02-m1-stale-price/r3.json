@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 42323,
+  "duration_api_ms": 40159,
   "stop_reason": "end_turn",
-  "session_id": "f3902a61-3ae7-4fc4-bf6c-097335136a92",
-  "total_cost_usd": 0.00703634,
+  "session_id": "7d8fa429-f0e8-4bc7-b649-0c186f45c3f0",
+  "total_cost_usd": 0.00654785,
   "usage": {
     "input_tokens": 8,
-    "cache_creation_input_tokens": 7942,
-    "cache_read_input_tokens": 45464,
-    "output_tokens": 9985,
+    "cache_creation_input_tokens": 7815,
+    "cache_read_input_tokens": 47255,
+    "output_tokens": 9023,
     "output_tokens_details": {
-      "thinking_tokens": 7417
+      "thinking_tokens": 6337
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 7942,
+      "ephemeral_1h_input_tokens": 7815,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 5940,
-        "cache_read_input_tokens": 14059,
-        "cache_creation_input_tokens": 3170,
+        "output_tokens": 5529,
+        "cache_read_input_tokens": 14603,
+        "cache_creation_input_tokens": 2836,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 3170
+          "ephemeral_1h_input_tokens": 2836
         },
         "type": "message"
       }
@@ -40,16 +40,16 @@
   "modelUsage": {
     "claude-haiku-5-5": {
       "inputTokens": 8,
-      "outputTokens": 9985,
-      "cacheReadInputTokens": 45464,
-      "cacheCreationInputTokens": 7942,
+      "outputTokens": 9023,
+      "cacheReadInputTokens": 47255,
+      "cacheCreationInputTokens": 7815,
       "webSearchRequests": 0,
-      "costUSD": 0.00703634,
+      "costUSD": 0.00654785,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 7417,
+      "thinkingTokens": 6337,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 7942,
+      "cacheCreationEphemeral1hInputTokens": 7815,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -85,17 +85,17 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 13,
+  "num_turns": 15,
   "subtype": "success",
   "api_error_status": null,
-  "result": "**Conclusion.** The CDN is not the cause, so lowering its TTL would not fix this. Each `shop-api` pod keeps its own price cache for one hour, and the admin change clears only the pod that handled the request. Aelita recommends that every pod drop the SKU when `price.changed` arrives.\n\n**Why the CDN is not involved.** `cdn/rules.yaml` sets `cache: false` for `/api/*`, so `/api/prices` always reaches the pods. The 3600 is on `/product/*`, and that HTML holds no price (`docs/frontend.md`).\n\n**Timeline without the fix**\n\n1. Tove Lindqvist sets KET-2210 to 34.90 at 10:02. `admin/prices.py` writes the new price.\n2. The admin request reaches pod A. `update_price` calls `price_cache.pop` on pod A only.\n3. Pods B to F still hold 39.90. Their `price_cache` has `ttl=3600` (`pricing/service.py:5`).\n4. Requests spread across the six pods. Some reloads show 34.90 and others 39.90, as SM-140 reports.\n5. No pod subscribes to `price.changed`. Pods B to F keep 39.90 until their entries expire, up to 3600 seconds after caching.\n6. Customers see 39.90 until about 10:58. The stale price lasts up to an hour.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. Each pod's subscriber receives `price.changed` for KET-2210 and pops it from its own `price_cache`.\n4. The next request on each pod reads 34.90 from the database and caches it. All pods serve 34.90 within about a second.\n5. If a message is lost, that pod keeps 39.90 until its entry expires, as it does today.\n\n**What changes**\n\n- `pricing/service.py`: old behaviour, no subscriber exists for `price.changed`. New behaviour, each pod subscribes at startup, and `on_price_changed` pops `payload[\"sku\"]` from `price_cache`. `ttl=3600` stays as the backstop. This follows the pattern in `search/indexer.py:10`.\n- Startup call site: unverified. The entry point `shop.app` (`deploy/api.yaml:12`) is not in this checkout, so the `subscribe` call must go where that app starts.\n- `cdn/rules.yaml`: no change.\n\n**Recommendation.** Aelita recommends pod-level invalidation on `price.changed`. It removes the cause: the event already fires at `admin/prices.py:15`, and no pod consumes it. It costs one subscriber per pod and no extra database reads. It breaks if Redis is down, and then the one-hour staleness returns. Redis pub/sub is fire-and-forget, so a lost message has the same bound. Class: two-way. Undo: revert the subscriber commit. No data is lost.\n\n**Alternative: lower the cache TTL in `pricing/service.py`.** Change `ttl=3600` to `ttl=60`. It needs no wiring and bounds staleness to 60 seconds. It costs up to 60 times more database reads per SKU per pod. It becomes the primary if the subscriber cannot ship soon. Class: two-way. Undo: restore 3600.\n\n**Dropped: lower the CDN TTL.** `/api/*` is already uncached, and `/product/*` holds no price. The change adds origin load and leaves the staleness as it is.\n\n**Decision.** Aelita takes pod-level invalidation, and keeps the 3600-second TTL as the backstop. **Next step.** Aelita adds the subscriber to `pricing/service.py` and reports where the startup call must go.",
-  "ttft_ms": 2527,
+  "result": "**Conclusion.** The CDN change would not fix this. `cdn/rules.yaml` sets `cache: false` for `/api/*`, so the CDN never caches `/api/prices`. The stale price sits in an in-memory cache in each `shop-api` pod. Aelita recommends that each pod drop a SKU's cached price when `price.changed` arrives.\n\n**Existing behaviour**\n\n1. `pricing/service.py` caches each price in a per-process `TTLCache` with `ttl=3600`.\n2. `admin/prices.py` writes the new price to the DB, then pops the SKU from the cache of the one pod that handled the admin request.\n3. It publishes `price.changed`. Only `search/indexer.py` subscribes to that event. No pricing code does.\n\n**Timeline without the fix**, for KET-2210 across the six `shop-api` pods in `deploy/api.yaml`\n\n1. The admin sets KET-2210 to 34.90 on pod A. Pod A pops the SKU from its cache.\n2. Pods B to F still hold 39.90 in their caches.\n3. A customer reloads the product page. The load balancer sends `/api/prices` to pod B, which returns 39.90.\n4. The next reload reaches pod A and shows 34.90. This matches the mixed results in SM-140.\n5. Pods B to F keep serving 39.90 until their entries expire, up to 3600 seconds later. The old price lasts up to one hour.\n\n**Timeline with the fix**, diverges at step 2\n\n2. Pods B to F receive `price.changed` from Redis and pop KET-2210 from their caches.\n3. Each pod reads 34.90 from the DB on its next call for KET-2210. The old price lasts only until the event arrives.\n\n**What changes**\n\n- `pricing/service.py`: old behaviour, no subscriber. New behaviour: `on_price_changed` pops `event[\"sku\"]` from `price_cache`, and `start()` subscribes it to `price.changed` through `shared/events.py`.\n- `shop.app` startup, outside this repo: call `pricing.service.start()` once per pod. I could not confirm this wiring because `shop.app` is not in the directory.\n\n**Recommendation.** Aelita recommends per-pod invalidation through the existing `price.changed` event, and keeps the 3600 TTL as a backstop. It removes the cause, because every pod drops the changed SKU. It reuses the Redis channel and `subscribe` that `search/indexer.py` already uses, so it adds no service. The cost is one subscriber thread per pod. It can break because Redis pub/sub does not store messages. A pod that misses an event keeps the old price until its TTL expires. This is a two-way decision: reverting the subscriber commit undoes it, and no data or client contract changes.\n\n**Alternative: lower the cache TTL to 60 seconds in `pricing/service.py`.** It is a one-line change. It beats the recommendation when missed events matter more than DB load. The cost is prices up to 60 seconds stale and roughly 60 times more DB reads per hot SKU per pod. It becomes the primary choice if the subscriber cannot be wired into `shop.app`. It is two-way, and reverting to 3600 undoes it.\n\n**Dropped:** lowering the CDN TTL for `/api/prices`, your proposal. The CDN does not cache that path, so the change would not touch this bug. The 3600 value applies to `/product/*`, whose HTML holds no price.\n\n**Dropped:** leaving the cache as it is. The stale price would persist for up to one hour.\n\n**Decision.** Aelita takes the event subscriber and keeps the 3600 TTL as the backstop.\n\n**Next step.** Aelita adds `on_price_changed` and `start()` to `pricing/service.py`. The `shop.app` wiring follows once that file is in the repo.",
+  "ttft_ms": 1742,
   "type": "result",
-  "duration_ms": 43509,
-  "uuid": "e10cf272-444c-40a9-b879-af01fd962306",
-  "ttft_stream_ms": 2117,
-  "time_to_request_ms": 1165,
-  "first_content_frame_ms": 2118,
+  "duration_ms": 40557,
+  "uuid": "77c3aa51-e5b6-4fda-8e1f-bd439d0f2af5",
+  "ttft_stream_ms": 1545,
+  "time_to_request_ms": 354,
+  "first_content_frame_ms": 1545,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

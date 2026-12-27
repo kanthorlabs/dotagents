@@ -1,31 +1,31 @@
 {
-  "key": "e945e22104f5b34e9ad6f239fc489195b4ed012e80ad6c41e9767092a9e0597d",
-  "cost_usd": 0.024464600000000003,
+  "key": "f30d90af16bc3975300a9a96673a5d4dcfac2ccd3d9ba7700823252cfa588645",
+  "cost_usd": 0.0223106,
   "reader": {
-    "decision": "Approve the async export (202, `documents` job, emailed signed link) as the fix. Before shipping it, confirm which clients consume the CSV body, and whether to raise `idle_timeout_seconds` as a month-end stopgap.",
-    "decision_reason": "Streaming still holds a web worker and hits the 300-second cap, with Northfield already at 240 seconds, so only the async path removes the cause. It does break the response contract, and the message does not say who depends on that contract.",
+    "decision": "Approve the background export job on the `documents` queue (202, stored CSV, signed link by email), on condition that the clients of the synchronous CSV response are identified before the endpoint changes.",
+    "decision_reason": "The build takes about 240 seconds and grows with tenant size, so streaming would still face the 300-second limit and pin workers at month end. The job removes both, but it changes the response contract, which the message calls one-way.",
     "reconstruction": {
-      "problem": "`export_invoices` builds the whole CSV in memory before sending any byte. For large tenants this takes about 240 seconds, while `gw-billing` drops connections silent for 30 seconds.",
-      "what_breaks": "Large tenants get 504, and the web worker keeps building a file that is then discarded. At month end all 12 workers fill up and `/invoices` p99 reaches 9.4 seconds.",
-      "fix": "Return 202 with a job id, build the CSV in batches in a `documents` worker, store it, and email a signed link with 72-hour expiry. Add a job status route.",
-      "cost": "One storage location, one expiry rule and one status route. Clients expecting a CSV body from this URL break."
+      "problem": "The invoice CSV export builds the whole file inside the web request (18 s query plus 222 s for 1.84 million rows), so no byte is sent and `gw-billing` cuts the connection with a 504 for large tenants.",
+      "what_breaks": "Large tenants get no export. The worker keeps building after the cut, and about 900 month-end exports fill all 12 workers, pushing `/invoices` p99 to 9.4 s.",
+      "fix": "`export_invoices` enqueues `build_invoice_csv` on the `documents` queue and returns 202 with a status URL. A worker writes the CSV to storage and emails a signed link through `mailer`.",
+      "cost": "One stored CSV per export and a new 202 response that breaks clients reading the CSV from the same request. Large files may need a streaming upload to storage, which is unverified."
     },
-    "undo_cost": "Revert the route, delete the stored files and move clients back to the old contract.",
+    "undo_cost": "Revert the endpoint, delete the stored CSVs, and accept that links already sent stop working.",
     "follow_up_questions": [
-      "Which clients or accountants' scripts call `/exports/invoices.csv` and expect a CSV body, and can they move to the 202 and emailed link before month end?"
+      "Which clients read the CSV from the same request, and can they handle a 202 with a status URL or an emailed link?"
     ],
-    "closing_answer": "Yes, I approve the async export. First list the clients that expect a CSV body so they can be told, and do not rely on the change for 2026-12-31 until that is done."
+    "closing_answer": "Yes, I approve the background export, provided you first list the clients that read the CSV synchronously and confirm they can move to the new response."
   },
   "raw": {
-    "duration_api_ms": 4665,
+    "duration_api_ms": 4565,
     "stop_reason": "tool_use",
-    "session_id": "c2423592-3d08-4977-a482-0927ad7ea326",
-    "total_cost_usd": 0.024464600000000003,
+    "session_id": "6b9a49ef-35ad-4c4c-aaf0-3e6ecc205c2c",
+    "total_cost_usd": 0.0223106,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4335,
+      "cache_creation_input_tokens": 3789,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 683,
+      "output_tokens": 686,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -35,19 +35,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4335,
+        "ephemeral_1h_input_tokens": 3789,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 683,
+          "output_tokens": 686,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4335,
+          "cache_creation_input_tokens": 3789,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4335
+            "ephemeral_1h_input_tokens": 3789
           },
           "type": "message"
         }
@@ -58,16 +58,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 683,
+        "outputTokens": 686,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4335,
+        "cacheCreationInputTokens": 3789,
         "webSearchRequests": 0,
-        "costUSD": 0.024464600000000003,
+        "costUSD": 0.0223106,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4335,
+        "cacheCreationEphemeral1hInputTokens": 3789,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -106,29 +106,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the async export (202, `documents` job, emailed signed link) as the fix. Before shipping it, confirm which clients consume the CSV body, and whether to raise `idle_timeout_seconds` as a month-end stopgap.\",\"decision_reason\":\"Streaming still holds a web worker and hits the 300-second cap, with Northfield already at 240 seconds, so only the async path removes the cause. It does break the response contract, and the message does not say who depends on that contract.\",\"reconstruction\":{\"problem\":\"`export_invoices` builds the whole CSV in memory before sending any byte. For large tenants this takes about 240 seconds, while `gw-billing` drops connections silent for 30 seconds.\",\"what_breaks\":\"Large tenants get 504, and the web worker keeps building a file that is then discarded. At month end all 12 workers fill up and `/invoices` p99 reaches 9.4 seconds.\",\"fix\":\"Return 202 with a job id, build the CSV in batches in a `documents` worker, store it, and email a signed link with 72-hour expiry. Add a job status route.\",\"cost\":\"One storage location, one expiry rule and one status route. Clients expecting a CSV body from this URL break.\"},\"undo_cost\":\"Revert the route, delete the stored files and move clients back to the old contract.\",\"follow_up_questions\":[\"Which clients or accountants' scripts call `/exports/invoices.csv` and expect a CSV body, and can they move to the 202 and emailed link before month end?\"],\"closing_answer\":\"Yes, I approve the async export. First list the clients that expect a CSV body so they can be told, and do not rely on the change for 2026-12-31 until that is done.\"}",
+    "result": "{\"decision\":\"Approve the background export job on the `documents` queue (202, stored CSV, signed link by email), on condition that the clients of the synchronous CSV response are identified before the endpoint changes.\",\"decision_reason\":\"The build takes about 240 seconds and grows with tenant size, so streaming would still face the 300-second limit and pin workers at month end. The job removes both, but it changes the response contract, which the message calls one-way.\",\"reconstruction\":{\"problem\":\"The invoice CSV export builds the whole file inside the web request (18 s query plus 222 s for 1.84 million rows), so no byte is sent and `gw-billing` cuts the connection with a 504 for large tenants.\",\"what_breaks\":\"Large tenants get no export. The worker keeps building after the cut, and about 900 month-end exports fill all 12 workers, pushing `/invoices` p99 to 9.4 s.\",\"fix\":\"`export_invoices` enqueues `build_invoice_csv` on the `documents` queue and returns 202 with a status URL. A worker writes the CSV to storage and emails a signed link through `mailer`.\",\"cost\":\"One stored CSV per export and a new 202 response that breaks clients reading the CSV from the same request. Large files may need a streaming upload to storage, which is unverified.\"},\"undo_cost\":\"Revert the endpoint, delete the stored CSVs, and accept that links already sent stop working.\",\"follow_up_questions\":[\"Which clients read the CSV from the same request, and can they handle a 202 with a status URL or an emailed link?\"],\"closing_answer\":\"Yes, I approve the background export, provided you first list the clients that read the CSV synchronously and confirm they can move to the new response.\"}",
     "structured_output": {
-      "decision": "Approve the async export (202, `documents` job, emailed signed link) as the fix. Before shipping it, confirm which clients consume the CSV body, and whether to raise `idle_timeout_seconds` as a month-end stopgap.",
-      "decision_reason": "Streaming still holds a web worker and hits the 300-second cap, with Northfield already at 240 seconds, so only the async path removes the cause. It does break the response contract, and the message does not say who depends on that contract.",
+      "decision": "Approve the background export job on the `documents` queue (202, stored CSV, signed link by email), on condition that the clients of the synchronous CSV response are identified before the endpoint changes.",
+      "decision_reason": "The build takes about 240 seconds and grows with tenant size, so streaming would still face the 300-second limit and pin workers at month end. The job removes both, but it changes the response contract, which the message calls one-way.",
       "reconstruction": {
-        "problem": "`export_invoices` builds the whole CSV in memory before sending any byte. For large tenants this takes about 240 seconds, while `gw-billing` drops connections silent for 30 seconds.",
-        "what_breaks": "Large tenants get 504, and the web worker keeps building a file that is then discarded. At month end all 12 workers fill up and `/invoices` p99 reaches 9.4 seconds.",
-        "fix": "Return 202 with a job id, build the CSV in batches in a `documents` worker, store it, and email a signed link with 72-hour expiry. Add a job status route.",
-        "cost": "One storage location, one expiry rule and one status route. Clients expecting a CSV body from this URL break."
+        "problem": "The invoice CSV export builds the whole file inside the web request (18 s query plus 222 s for 1.84 million rows), so no byte is sent and `gw-billing` cuts the connection with a 504 for large tenants.",
+        "what_breaks": "Large tenants get no export. The worker keeps building after the cut, and about 900 month-end exports fill all 12 workers, pushing `/invoices` p99 to 9.4 s.",
+        "fix": "`export_invoices` enqueues `build_invoice_csv` on the `documents` queue and returns 202 with a status URL. A worker writes the CSV to storage and emails a signed link through `mailer`.",
+        "cost": "One stored CSV per export and a new 202 response that breaks clients reading the CSV from the same request. Large files may need a streaming upload to storage, which is unverified."
       },
-      "undo_cost": "Revert the route, delete the stored files and move clients back to the old contract.",
+      "undo_cost": "Revert the endpoint, delete the stored CSVs, and accept that links already sent stop working.",
       "follow_up_questions": [
-        "Which clients or accountants' scripts call `/exports/invoices.csv` and expect a CSV body, and can they move to the 202 and emailed link before month end?"
+        "Which clients read the CSV from the same request, and can they handle a 202 with a status URL or an emailed link?"
       ],
-      "closing_answer": "Yes, I approve the async export. First list the clients that expect a CSV body so they can be told, and do not rely on the change for 2026-12-31 until that is done."
+      "closing_answer": "Yes, I approve the background export, provided you first list the clients that read the CSV synchronously and confirm they can move to the new response."
     },
-    "ttft_ms": 5274,
+    "ttft_ms": 4927,
     "type": "result",
-    "duration_ms": 5282,
-    "uuid": "d292b23e-3faa-4b09-9f7b-262ba95e60b5",
-    "ttft_stream_ms": 1543,
-    "time_to_request_ms": 618,
-    "first_content_frame_ms": 1543,
+    "duration_ms": 4937,
+    "uuid": "486a7bd3-a921-40bd-a638-e1c92ac26280",
+    "ttft_stream_ms": 1198,
+    "time_to_request_ms": 373,
+    "first_content_frame_ms": 1198,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

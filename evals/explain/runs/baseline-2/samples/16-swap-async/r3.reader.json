@@ -1,34 +1,34 @@
 {
-  "key": "cf594086f64c68323d58a980353a50c22f9be70dd2113694e2d57a0427cddd61",
-  "cost_usd": 0.0286286,
+  "key": "bcc3d8a53f48a95dd51f8454e12cd32bf8b447b5f83bf609550dbe564e24a79c",
+  "cost_usd": 0.0273886,
   "reader": {
-    "decision": "I approve the queue approach, with release gated on two checks: storage and mail delivery work end to end, and no client depends on the CSV body. Signed-link expiry and file retention must also be set before release.",
-    "decision_reason": "Only the queue frees the 12 web workers, which are all busy at month end, and removes both the 30-second idle limit and the 300-second total limit. Streaming keeps workers occupied, and Northfield's 240 seconds is already close to the limit.",
+    "decision": "I don't approve the asynchronous export yet. I'll rule once Aelita confirms who reads the CSV from the GET response, and whether the accountants can work from an emailed link before the next month end.",
+    "decision_reason": "The change is one-way and breaks any client that reads the CSV from the GET response, and the message doesn't say whether such clients exist. It also makes streaming, which is two-way, the primary choice if the accountants' client can't take an emailed link in time.",
     "reconstruction": {
-      "problem": "The CSV export builds the whole file before sending any byte, and the gateway closes connections after 30 seconds without one.",
-      "what_breaks": "Large tenants get 504s while the build keeps running. Each export holds one of 12 web workers for minutes, so at month end all are busy and other pages slow down (/invoices p99 9.4 s).",
-      "fix": "Enqueue export_invoices_csv on the documents queue and return 202. The job builds the CSV, stores it and emails the accountant a signed link.",
-      "cost": "The endpoint no longer returns the CSV body, which clients can see. Stored files need a retention rule, and the storage and mail pattern is unproven in this repo."
+      "problem": "`export_invoices` builds the whole CSV in memory before sending any byte, and `gw-billing` closes connections that are silent for 30 seconds.",
+      "what_breaks": "Large exports return 504 and the file is never delivered. The worker keeps building until 240 seconds. At one logged moment all 12 web workers were busy and `/invoices` p99 was 9.4 s, against 0.4 s on a quiet day.",
+      "fix": "A POST enqueues `build_invoice_export` on the `documents` queue and returns 202. That job builds the CSV, stores it, and emails a signed link that lasts 72 hours.",
+      "cost": "New stored files, a new route and an email step. Clients that read the CSV from the GET response break."
     },
-    "undo_cost": "Restore the response that returns the CSV body. Clients that have adopted the emailed link break.",
+    "undo_cost": "Revert the code and move every client back. Stored files and sent emails remain.",
     "follow_up_questions": [
-      "Does any client or integration read the CSV body from /exports/invoices.csv directly?",
-      "Do storage.put, storage.signed_url and mailer.send work in production today?"
+      "Does any client, script or integration read the CSV directly from the GET response? If so, which ones?",
+      "Can the accountants and their client work from an emailed link before the next month end?"
     ],
-    "closing_answer": "I approve the queue, not streaming: the endpoint returns 202 and the accountant gets a signed link by email. Before release, verify storage and mail end to end, check for clients that depend on the body, and set link expiry and file retention."
+    "closing_answer": "Not yet. Tell me who reads the CSV from the GET response, and whether the accountants can use an emailed link before the next month end."
   },
   "raw": {
-    "duration_api_ms": 7272,
+    "duration_api_ms": 7888,
     "stop_reason": "tool_use",
-    "session_id": "ea02c4ea-5c5b-48bd-b49d-7907a05914f9",
-    "total_cost_usd": 0.0286286,
+    "session_id": "e817f73c-cb19-4d5c-b397-5b3321487b64",
+    "total_cost_usd": 0.0273886,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4491,
+      "cache_creation_input_tokens": 3856,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 1037,
+      "output_tokens": 1167,
       "output_tokens_details": {
-        "thinking_tokens": 336
+        "thinking_tokens": 489
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -36,19 +36,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4491,
+        "ephemeral_1h_input_tokens": 3856,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1037,
+          "output_tokens": 1167,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4491,
+          "cache_creation_input_tokens": 3856,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4491
+            "ephemeral_1h_input_tokens": 3856
           },
           "type": "message"
         }
@@ -59,16 +59,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1037,
+        "outputTokens": 1167,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4491,
+        "cacheCreationInputTokens": 3856,
         "webSearchRequests": 0,
-        "costUSD": 0.0286286,
+        "costUSD": 0.0273886,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 336,
+        "thinkingTokens": 489,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4491,
+        "cacheCreationEphemeral1hInputTokens": 3856,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -107,30 +107,30 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"I approve the queue approach, with release gated on two checks: storage and mail delivery work end to end, and no client depends on the CSV body. Signed-link expiry and file retention must also be set before release.\",\"decision_reason\":\"Only the queue frees the 12 web workers, which are all busy at month end, and removes both the 30-second idle limit and the 300-second total limit. Streaming keeps workers occupied, and Northfield's 240 seconds is already close to the limit.\",\"reconstruction\":{\"problem\":\"The CSV export builds the whole file before sending any byte, and the gateway closes connections after 30 seconds without one.\",\"what_breaks\":\"Large tenants get 504s while the build keeps running. Each export holds one of 12 web workers for minutes, so at month end all are busy and other pages slow down (/invoices p99 9.4 s).\",\"fix\":\"Enqueue export_invoices_csv on the documents queue and return 202. The job builds the CSV, stores it and emails the accountant a signed link.\",\"cost\":\"The endpoint no longer returns the CSV body, which clients can see. Stored files need a retention rule, and the storage and mail pattern is unproven in this repo.\"},\"undo_cost\":\"Restore the response that returns the CSV body. Clients that have adopted the emailed link break.\",\"follow_up_questions\":[\"Does any client or integration read the CSV body from /exports/invoices.csv directly?\",\"Do storage.put, storage.signed_url and mailer.send work in production today?\"],\"closing_answer\":\"I approve the queue, not streaming: the endpoint returns 202 and the accountant gets a signed link by email. Before release, verify storage and mail end to end, check for clients that depend on the body, and set link expiry and file retention.\"}",
+    "result": "{\"decision\":\"I don't approve the asynchronous export yet. I'll rule once Aelita confirms who reads the CSV from the GET response, and whether the accountants can work from an emailed link before the next month end.\",\"decision_reason\":\"The change is one-way and breaks any client that reads the CSV from the GET response, and the message doesn't say whether such clients exist. It also makes streaming, which is two-way, the primary choice if the accountants' client can't take an emailed link in time.\",\"reconstruction\":{\"problem\":\"`export_invoices` builds the whole CSV in memory before sending any byte, and `gw-billing` closes connections that are silent for 30 seconds.\",\"what_breaks\":\"Large exports return 504 and the file is never delivered. The worker keeps building until 240 seconds. At one logged moment all 12 web workers were busy and `/invoices` p99 was 9.4 s, against 0.4 s on a quiet day.\",\"fix\":\"A POST enqueues `build_invoice_export` on the `documents` queue and returns 202. That job builds the CSV, stores it, and emails a signed link that lasts 72 hours.\",\"cost\":\"New stored files, a new route and an email step. Clients that read the CSV from the GET response break.\"},\"undo_cost\":\"Revert the code and move every client back. Stored files and sent emails remain.\",\"follow_up_questions\":[\"Does any client, script or integration read the CSV directly from the GET response? If so, which ones?\",\"Can the accountants and their client work from an emailed link before the next month end?\"],\"closing_answer\":\"Not yet. Tell me who reads the CSV from the GET response, and whether the accountants can use an emailed link before the next month end.\"}",
     "structured_output": {
-      "decision": "I approve the queue approach, with release gated on two checks: storage and mail delivery work end to end, and no client depends on the CSV body. Signed-link expiry and file retention must also be set before release.",
-      "decision_reason": "Only the queue frees the 12 web workers, which are all busy at month end, and removes both the 30-second idle limit and the 300-second total limit. Streaming keeps workers occupied, and Northfield's 240 seconds is already close to the limit.",
+      "decision": "I don't approve the asynchronous export yet. I'll rule once Aelita confirms who reads the CSV from the GET response, and whether the accountants can work from an emailed link before the next month end.",
+      "decision_reason": "The change is one-way and breaks any client that reads the CSV from the GET response, and the message doesn't say whether such clients exist. It also makes streaming, which is two-way, the primary choice if the accountants' client can't take an emailed link in time.",
       "reconstruction": {
-        "problem": "The CSV export builds the whole file before sending any byte, and the gateway closes connections after 30 seconds without one.",
-        "what_breaks": "Large tenants get 504s while the build keeps running. Each export holds one of 12 web workers for minutes, so at month end all are busy and other pages slow down (/invoices p99 9.4 s).",
-        "fix": "Enqueue export_invoices_csv on the documents queue and return 202. The job builds the CSV, stores it and emails the accountant a signed link.",
-        "cost": "The endpoint no longer returns the CSV body, which clients can see. Stored files need a retention rule, and the storage and mail pattern is unproven in this repo."
+        "problem": "`export_invoices` builds the whole CSV in memory before sending any byte, and `gw-billing` closes connections that are silent for 30 seconds.",
+        "what_breaks": "Large exports return 504 and the file is never delivered. The worker keeps building until 240 seconds. At one logged moment all 12 web workers were busy and `/invoices` p99 was 9.4 s, against 0.4 s on a quiet day.",
+        "fix": "A POST enqueues `build_invoice_export` on the `documents` queue and returns 202. That job builds the CSV, stores it, and emails a signed link that lasts 72 hours.",
+        "cost": "New stored files, a new route and an email step. Clients that read the CSV from the GET response break."
       },
-      "undo_cost": "Restore the response that returns the CSV body. Clients that have adopted the emailed link break.",
+      "undo_cost": "Revert the code and move every client back. Stored files and sent emails remain.",
       "follow_up_questions": [
-        "Does any client or integration read the CSV body from /exports/invoices.csv directly?",
-        "Do storage.put, storage.signed_url and mailer.send work in production today?"
+        "Does any client, script or integration read the CSV directly from the GET response? If so, which ones?",
+        "Can the accountants and their client work from an emailed link before the next month end?"
       ],
-      "closing_answer": "I approve the queue, not streaming: the endpoint returns 202 and the accountant gets a signed link by email. Before release, verify storage and mail end to end, check for clients that depend on the body, and set link expiry and file retention."
+      "closing_answer": "Not yet. Tell me who reads the CSV from the GET response, and whether the accountants can use an emailed link before the next month end."
     },
-    "ttft_ms": 3733,
+    "ttft_ms": 4876,
     "type": "result",
-    "duration_ms": 7633,
-    "uuid": "cc4a8a75-a4b4-4c65-8775-4572f4bec344",
-    "ttft_stream_ms": 1161,
-    "time_to_request_ms": 360,
-    "first_content_frame_ms": 1161,
+    "duration_ms": 8273,
+    "uuid": "bb01ce11-fdcc-4dd4-8042-d636a0762a6a",
+    "ttft_stream_ms": 1073,
+    "time_to_request_ms": 383,
+    "first_content_frame_ms": 1073,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

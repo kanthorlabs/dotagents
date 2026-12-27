@@ -1,32 +1,31 @@
 {
-  "key": "f76c4f60a18cc4f8a258a0f6f47fe2a63f705ec7a0771d0891b670ff73c56ed8",
-  "cost_usd": 0.0253466,
+  "key": "f29265c4d0c4bcf7d085dc959616742af05d5acfbfd16603d6bbb9571325efa9",
+  "cost_usd": 0.0242526,
   "reader": {
-    "decision": "Not approved yet. First I need to know whether a duplicate usage event affects what customers are billed, and whether the ack after success can be made safe against it, for example with an idempotency key on `ref`.",
-    "decision_reason": "The message calls a written usage event one-way, with no known way to correct it, and says no file shows that the meter dedupes. It also leaves open whether the grace-period-only change would be enough, since that depends on duplicates being unacceptable and on every job finishing within 75 s.",
+    "decision": "I approve manual acks together with the grace change (110s grace, 90s drain). Before the ack change ships, I ask Billing whether meter.internal ignores a repeated ref. The grace change can ship now.",
+    "decision_reason": "The grace change alone still loses jobs on crashes, evictions or overruns. A duplicate usage event needs a pod to die between record_usage and the ack, but it is a billing effect that a revert does not undo, so Billing should confirm first.",
     "reconstruction": {
-      "problem": "Each deploy kills video jobs that are still rendering. `consume.py` acks on delivery, and the 20 s grace period kills the pod before the 60 s drain can finish.",
-      "what_breaks": "Those uploads never get a thumbnail: the broker has no copy to retry, no error is logged, and the upload page shows a placeholder forever.",
-      "fix": "Ack only after the thumbnail and usage event are written (`auto_ack=False`, thread-safe ack, nack with requeue and logging on failure), and raise the grace period from 20 s to 75 s.",
-      "cost": "One re-render per killed job, a possible duplicate usage event if the process dies between `record_usage` and the ack, and a longer wait on each pod at shutdown."
+      "problem": "After a deploy, some uploads get no thumbnail and no error. The deploy SIGKILLs lantern-worker 20s after SIGTERM, while video jobs take up to 70s and the drain is set to 60s.",
+      "what_breaks": "auto_ack=True acknowledges messages on delivery, so killed jobs are never redelivered. SIGKILL logs nothing, and on_message never reads the future's exception, so job errors also vanish.",
+      "fix": "Set auto_ack=False with prefetch equal to concurrency. Ack after handle through add_callback_threadsafe. On exception, log with upload_id and reject without requeue. Raise terminationGracePeriodSeconds to 110 and set LANTERN_DRAIN_SECONDS to 90.",
+      "cost": "One ack path per job, and a possible duplicate usage event if a pod dies between record_usage and the ack. Whether the billing meter deduplicates on ref is unverified."
     },
-    "undo_cost": "The code can be reverted and the grace period set back to 20, but duplicate usage events already written to the meter stay. Removing them means correcting usage data, and how to do that is not known from the files.",
+    "undo_cost": "Reverting the Helm values undoes the grace change. Reverting consume.py restores auto-ack, but any duplicate usage event already posted stays, and Billing must correct it.",
     "follow_up_questions": [
-      "Does the usage meter drive customer billing, and does it dedupe on `ref`, or can `billing/client.py` send an idempotency key that the meter honors?",
-      "A failure calls `basic_nack(requeue=True)`: what stops a job that always fails from being redelivered forever, such as a retry limit or a dead-letter queue?"
+      "Billing: does meter.internal ignore a repeated usage event with the same ref?"
     ],
-    "closing_answer": "cannot answer: whether the usage meter dedupes duplicate events (or accepts an idempotency key), and whether a duplicate would overbill a customer."
+    "closing_answer": "I approve manual acks and the grace change. Ship the grace change now, and ship manual acks once Billing confirms that a repeated ref is ignored or accepts the duplicate risk."
   },
   "raw": {
-    "duration_api_ms": 5292,
+    "duration_api_ms": 5019,
     "stop_reason": "tool_use",
-    "session_id": "ac1d9f10-e7d1-4719-b7a8-f77cdf48e6cc",
-    "total_cost_usd": 0.0253466,
+    "session_id": "7c291489-9795-4b2e-bf4b-93caa73942eb",
+    "total_cost_usd": 0.0242526,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4293,
+      "cache_creation_input_tokens": 4042,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 788,
+      "output_tokens": 779,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -36,19 +35,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4293,
+        "ephemeral_1h_input_tokens": 4042,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 788,
+          "output_tokens": 779,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4293,
+          "cache_creation_input_tokens": 4042,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4293
+            "ephemeral_1h_input_tokens": 4042
           },
           "type": "message"
         }
@@ -59,16 +58,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 788,
+        "outputTokens": 779,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4293,
+        "cacheCreationInputTokens": 4042,
         "webSearchRequests": 0,
-        "costUSD": 0.0253466,
+        "costUSD": 0.0242526,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4293,
+        "cacheCreationEphemeral1hInputTokens": 4042,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -107,30 +106,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Not approved yet. First I need to know whether a duplicate usage event affects what customers are billed, and whether the ack after success can be made safe against it, for example with an idempotency key on `ref`.\",\"decision_reason\":\"The message calls a written usage event one-way, with no known way to correct it, and says no file shows that the meter dedupes. It also leaves open whether the grace-period-only change would be enough, since that depends on duplicates being unacceptable and on every job finishing within 75 s.\",\"reconstruction\":{\"problem\":\"Each deploy kills video jobs that are still rendering. `consume.py` acks on delivery, and the 20 s grace period kills the pod before the 60 s drain can finish.\",\"what_breaks\":\"Those uploads never get a thumbnail: the broker has no copy to retry, no error is logged, and the upload page shows a placeholder forever.\",\"fix\":\"Ack only after the thumbnail and usage event are written (`auto_ack=False`, thread-safe ack, nack with requeue and logging on failure), and raise the grace period from 20 s to 75 s.\",\"cost\":\"One re-render per killed job, a possible duplicate usage event if the process dies between `record_usage` and the ack, and a longer wait on each pod at shutdown.\"},\"undo_cost\":\"The code can be reverted and the grace period set back to 20, but duplicate usage events already written to the meter stay. Removing them means correcting usage data, and how to do that is not known from the files.\",\"follow_up_questions\":[\"Does the usage meter drive customer billing, and does it dedupe on `ref`, or can `billing/client.py` send an idempotency key that the meter honors?\",\"A failure calls `basic_nack(requeue=True)`: what stops a job that always fails from being redelivered forever, such as a retry limit or a dead-letter queue?\"],\"closing_answer\":\"cannot answer: whether the usage meter dedupes duplicate events (or accepts an idempotency key), and whether a duplicate would overbill a customer.\"}",
+    "result": "{\"decision\":\"I approve manual acks together with the grace change (110s grace, 90s drain). Before the ack change ships, I ask Billing whether meter.internal ignores a repeated ref. The grace change can ship now.\",\"decision_reason\":\"The grace change alone still loses jobs on crashes, evictions or overruns. A duplicate usage event needs a pod to die between record_usage and the ack, but it is a billing effect that a revert does not undo, so Billing should confirm first.\",\"reconstruction\":{\"problem\":\"After a deploy, some uploads get no thumbnail and no error. The deploy SIGKILLs lantern-worker 20s after SIGTERM, while video jobs take up to 70s and the drain is set to 60s.\",\"what_breaks\":\"auto_ack=True acknowledges messages on delivery, so killed jobs are never redelivered. SIGKILL logs nothing, and on_message never reads the future's exception, so job errors also vanish.\",\"fix\":\"Set auto_ack=False with prefetch equal to concurrency. Ack after handle through add_callback_threadsafe. On exception, log with upload_id and reject without requeue. Raise terminationGracePeriodSeconds to 110 and set LANTERN_DRAIN_SECONDS to 90.\",\"cost\":\"One ack path per job, and a possible duplicate usage event if a pod dies between record_usage and the ack. Whether the billing meter deduplicates on ref is unverified.\"},\"undo_cost\":\"Reverting the Helm values undoes the grace change. Reverting consume.py restores auto-ack, but any duplicate usage event already posted stays, and Billing must correct it.\",\"follow_up_questions\":[\"Billing: does meter.internal ignore a repeated usage event with the same ref?\"],\"closing_answer\":\"I approve manual acks and the grace change. Ship the grace change now, and ship manual acks once Billing confirms that a repeated ref is ignored or accepts the duplicate risk.\"}",
     "structured_output": {
-      "decision": "Not approved yet. First I need to know whether a duplicate usage event affects what customers are billed, and whether the ack after success can be made safe against it, for example with an idempotency key on `ref`.",
-      "decision_reason": "The message calls a written usage event one-way, with no known way to correct it, and says no file shows that the meter dedupes. It also leaves open whether the grace-period-only change would be enough, since that depends on duplicates being unacceptable and on every job finishing within 75 s.",
+      "decision": "I approve manual acks together with the grace change (110s grace, 90s drain). Before the ack change ships, I ask Billing whether meter.internal ignores a repeated ref. The grace change can ship now.",
+      "decision_reason": "The grace change alone still loses jobs on crashes, evictions or overruns. A duplicate usage event needs a pod to die between record_usage and the ack, but it is a billing effect that a revert does not undo, so Billing should confirm first.",
       "reconstruction": {
-        "problem": "Each deploy kills video jobs that are still rendering. `consume.py` acks on delivery, and the 20 s grace period kills the pod before the 60 s drain can finish.",
-        "what_breaks": "Those uploads never get a thumbnail: the broker has no copy to retry, no error is logged, and the upload page shows a placeholder forever.",
-        "fix": "Ack only after the thumbnail and usage event are written (`auto_ack=False`, thread-safe ack, nack with requeue and logging on failure), and raise the grace period from 20 s to 75 s.",
-        "cost": "One re-render per killed job, a possible duplicate usage event if the process dies between `record_usage` and the ack, and a longer wait on each pod at shutdown."
+        "problem": "After a deploy, some uploads get no thumbnail and no error. The deploy SIGKILLs lantern-worker 20s after SIGTERM, while video jobs take up to 70s and the drain is set to 60s.",
+        "what_breaks": "auto_ack=True acknowledges messages on delivery, so killed jobs are never redelivered. SIGKILL logs nothing, and on_message never reads the future's exception, so job errors also vanish.",
+        "fix": "Set auto_ack=False with prefetch equal to concurrency. Ack after handle through add_callback_threadsafe. On exception, log with upload_id and reject without requeue. Raise terminationGracePeriodSeconds to 110 and set LANTERN_DRAIN_SECONDS to 90.",
+        "cost": "One ack path per job, and a possible duplicate usage event if a pod dies between record_usage and the ack. Whether the billing meter deduplicates on ref is unverified."
       },
-      "undo_cost": "The code can be reverted and the grace period set back to 20, but duplicate usage events already written to the meter stay. Removing them means correcting usage data, and how to do that is not known from the files.",
+      "undo_cost": "Reverting the Helm values undoes the grace change. Reverting consume.py restores auto-ack, but any duplicate usage event already posted stays, and Billing must correct it.",
       "follow_up_questions": [
-        "Does the usage meter drive customer billing, and does it dedupe on `ref`, or can `billing/client.py` send an idempotency key that the meter honors?",
-        "A failure calls `basic_nack(requeue=True)`: what stops a job that always fails from being redelivered forever, such as a retry limit or a dead-letter queue?"
+        "Billing: does meter.internal ignore a repeated usage event with the same ref?"
       ],
-      "closing_answer": "cannot answer: whether the usage meter dedupes duplicate events (or accepts an idempotency key), and whether a duplicate would overbill a customer."
+      "closing_answer": "I approve manual acks and the grace change. Ship the grace change now, and ship manual acks once Billing confirms that a repeated ref is ignored or accepts the duplicate risk."
     },
-    "ttft_ms": 5684,
+    "ttft_ms": 5385,
     "type": "result",
-    "duration_ms": 5694,
-    "uuid": "848ab055-9da4-4ef7-b639-a4e9f89e51b7",
-    "ttft_stream_ms": 1443,
-    "time_to_request_ms": 402,
-    "first_content_frame_ms": 1443,
+    "duration_ms": 5396,
+    "uuid": "4c6272b9-bba1-4bf8-afb2-31d026129238",
+    "ttft_stream_ms": 1377,
+    "time_to_request_ms": 377,
+    "first_content_frame_ms": 1377,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

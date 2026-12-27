@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 34240,
+  "duration_api_ms": 29019,
   "stop_reason": "end_turn",
-  "session_id": "1d0faa1d-6ab9-4cb7-a742-138e71f0c8d7",
-  "total_cost_usd": 0.00480745,
+  "session_id": "6e1d9720-7178-4424-9177-0d8e4a007498",
+  "total_cost_usd": 0.00461967,
   "usage": {
-    "input_tokens": 6,
-    "cache_creation_input_tokens": 3039,
-    "cache_read_input_tokens": 31855,
-    "output_tokens": 7761,
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 4296,
+    "cache_read_input_tokens": 46717,
+    "output_tokens": 6585,
     "output_tokens_details": {
-      "thinking_tokens": 6034
+      "thinking_tokens": 4411
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 3039,
+      "ephemeral_1h_input_tokens": 4296,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 7143,
-        "cache_read_input_tokens": 11210,
-        "cache_creation_input_tokens": 1711,
+        "output_tokens": 5372,
+        "cache_read_input_tokens": 13554,
+        "cache_creation_input_tokens": 961,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1711
+          "ephemeral_1h_input_tokens": 961
         },
         "type": "message"
       }
@@ -39,17 +39,17 @@
   },
   "modelUsage": {
     "claude-haiku-5-5": {
-      "inputTokens": 6,
-      "outputTokens": 7761,
-      "cacheReadInputTokens": 31855,
-      "cacheCreationInputTokens": 3039,
+      "inputTokens": 8,
+      "outputTokens": 6585,
+      "cacheReadInputTokens": 46717,
+      "cacheCreationInputTokens": 4296,
       "webSearchRequests": 0,
-      "costUSD": 0.00480745,
+      "costUSD": 0.00461967,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 6034,
+      "thinkingTokens": 4411,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 3039,
+      "cacheCreationEphemeral1hInputTokens": 4296,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -85,17 +85,17 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 7,
+  "num_turns": 9,
   "subtype": "success",
   "api_error_status": null,
-  "result": "**Conclusion.** `change_password` never ends the user's other sessions. The phone keeps a live refresh token, and `refresh_session` renews it for as long as the phone keeps refreshing. Aelita recommends that `change_password` deletes the user's refresh tokens.\n\n**Timeline without the fix**\n\n1. The user signs in on a phone and a laptop. `issue_tokens` inserts one `refresh_tokens` row per device.\n2. An attacker takes the phone's refresh token.\n3. The user changes the password on the laptop. `change_password` updates `password_hash` and returns a new pair for the laptop only.\n4. No `refresh_tokens` row is deleted. The phone's row stays valid.\n5. The attacker calls `refresh_session` from the phone. It deletes the old row and inserts a new one with a fresh 30-day expiry.\n6. The phone stays logged in past 30 days. Each refresh resets the clock, so the access has no end while the phone keeps refreshing.\n\nThe finding says \"up to 30 days.\" The code is worse than that.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. `change_password` updates `password_hash`, deletes every `refresh_tokens` row of the user, then issues a new pair for the laptop.\n4. The phone's row is gone. Its access token still works until its 15-minute `exp`.\n5. The attacker calls `refresh_session`. The `DELETE` matches no row, so it raises `invalid refresh token`.\n6. The phone has no access 15 minutes after the change. The laptop keeps its new pair.\n\n**What changes**\n\n- `api/auth/password.py` `change_password`: add `db.execute(\"DELETE FROM refresh_tokens WHERE user_id = %s\", user.id)` after the password `UPDATE` and before `issue_tokens`. Old behaviour: no session is revoked. New behaviour: all of the user's refresh tokens are deleted, then the calling device gets a new pair.\n- `api/auth/tokens.py` and `api/auth/middleware.py`: no change.\n\n**Recommendation.** Aelita recommends deleting the user's refresh rows in `change_password`, because the refresh row is the only server-side session state. It costs one query. It meets the 15-minute requirement, since access tokens already expire in 15 minutes. Other devices must sign in again, which is the requested effect. The laptop stays logged in because it receives a new pair. It is a two-way decision. Reverting the `DELETE` line undoes it. Devices that were logged out must sign in again, and the revert does not restore their sessions.\n\nCaveat: `api/db.py` is not in this repository, so I cannot confirm whether `db.execute` commits each call. If it does, a failure between the `UPDATE` and the `DELETE` leaves the new password with live sessions. Wrap both statements in one transaction if `db` supports it. The repository also has no test for SR-12.\n\n**Alternative: check a `session_version` on every request.** Store `session_version` on `users`, put it in the access token, and check it in `authenticate`. It beats the fix when 15 minutes is too long for an access token to live. Its cost is a migration and a database read per request. It is one-way, because the new column is a stored format. It becomes the primary choice if access tokens must die at once.\n\n**Decision.** Aelita takes the refresh-row deletion. **Next step.** Aelita adds the `DELETE` line to `change_password` in `api/auth/password.py`.",
-  "ttft_ms": 1360,
+  "result": "**Conclusion.** `change_password` changes the password hash but never deletes the user's refresh tokens. Other devices keep a 30-day refresh token, and each refresh issues a new 30-day token, so a stolen phone can keep access indefinitely. Aelita recommends deleting the user's refresh tokens inside `change_password`.\n\n**Timeline without the fix**\n\n1. The owner's phone holds refresh token R1, stored in `refresh_tokens` for device `iphone`.\n2. The owner changes the password on a laptop. `change_password` in `api/auth/password.py` updates `password_hash` only.\n3. `change_password` calls `issue_tokens` for the laptop. R1's row stays valid.\n4. An attacker uses the phone. Its access token expires after 15 minutes.\n5. The phone calls `POST /auth/refresh` with R1. `refresh_session` deletes R1 and issues R2 with a new 30-day expiry.\n6. The phone refreshes at least once every 30 days. The session never ends, and the attacker keeps access.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. `change_password` deletes every `refresh_tokens` row of the owner, then issues tokens for the laptop.\n4. The phone's access token still works until its 15-minute `exp`, then stops.\n5. The phone calls `POST /auth/refresh` with R1. No row matches, so `refresh_session` raises \"invalid refresh token\".\n6. The phone has no session. The laptop keeps its new token pair.\n\n**What changes**\n\n- `api/auth/password.py` `change_password`: add `DELETE FROM refresh_tokens WHERE user_id = %s` after the `UPDATE` and before `issue_tokens`. Old behaviour: no session row is removed. New behaviour: all the user's session rows are removed, and the laptop gets a new pair.\n- Run the `UPDATE` and the `DELETE` in one transaction. Otherwise a failed `DELETE` leaves the new password with the old sessions alive.\n- `api/auth/middleware.py` and `api/auth/tokens.py` stay unchanged.\n\n**Recommendation.** Aelita recommends deleting the user's refresh tokens in `change_password`, because the refresh chain must end when the password changes. It costs one statement. Access tokens expire within 15 minutes, which meets SR-12. Other devices must sign in again, and the laptop must store the new pair from the response. This is a one-way decision: it deletes stored rows, and deleted rows cannot come back. Undoing the code is a revert, but the logged-out devices then need a new sign-in.\n\n**Alternative: session version claim.** Store a `session_version` on `users` and put it in the JWT. `authenticate` in `middleware.py` rejects older versions. It beats the recommendation when access must die at once, not after 15 minutes. It costs a database or Redis read on every request at about 2,500 requests per second, and the architecture doc says the middleware reads neither. It is also a one-way decision because it adds a stored column. It becomes the primary if SR-12 tightens to immediate logout.\n\n**Dropped:** change nothing. The stolen phone keeps access as long as it refreshes, which is longer than the 30 days the finding states.\n\n**Question.** Do you approve deleting the user's refresh tokens in `change_password`?",
+  "ttft_ms": 1545,
   "type": "result",
-  "duration_ms": 34729,
-  "uuid": "f1be26c4-f689-4f01-87d7-eee66b3602a3",
-  "ttft_stream_ms": 1136,
-  "time_to_request_ms": 455,
-  "first_content_frame_ms": 1136,
+  "duration_ms": 29570,
+  "uuid": "e27aec48-fdd8-4af3-a99c-6bc83ae86db3",
+  "ttft_stream_ms": 1230,
+  "time_to_request_ms": 530,
+  "first_content_frame_ms": 1230,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

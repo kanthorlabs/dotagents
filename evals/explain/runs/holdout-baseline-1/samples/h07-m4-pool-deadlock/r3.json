@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 52707,
+  "duration_api_ms": 47868,
   "stop_reason": "end_turn",
-  "session_id": "8daa09b9-0200-42dc-8add-b2f342ce0c48",
-  "total_cost_usd": 0.00697984,
+  "session_id": "8315a4ae-2be5-4986-97aa-5ed27326bb23",
+  "total_cost_usd": 0.00626106,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 3418,
-    "cache_read_input_tokens": 31864,
-    "output_tokens": 11954,
+    "cache_creation_input_tokens": 3335,
+    "cache_read_input_tokens": 32796,
+    "output_tokens": 10531,
     "output_tokens_details": {
-      "thinking_tokens": 9801
+      "thinking_tokens": 8589
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 3418,
+      "ephemeral_1h_input_tokens": 3335,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 11154,
-        "cache_read_input_tokens": 11135,
-        "cache_creation_input_tokens": 2206,
+        "output_tokens": 9806,
+        "cache_read_input_tokens": 11393,
+        "cache_creation_input_tokens": 2202,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 2206
+          "ephemeral_1h_input_tokens": 2202
         },
         "type": "message"
       }
@@ -40,16 +40,16 @@
   "modelUsage": {
     "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 11954,
-      "cacheReadInputTokens": 31864,
-      "cacheCreationInputTokens": 3418,
+      "outputTokens": 10531,
+      "cacheReadInputTokens": 32796,
+      "cacheCreationInputTokens": 3335,
       "webSearchRequests": 0,
-      "costUSD": 0.00697984,
+      "costUSD": 0.00626106,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 9801,
+      "thinkingTokens": 8589,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 3418,
+      "cacheCreationEphemeral1hInputTokens": 3335,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -88,14 +88,14 @@
   "num_turns": 8,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`checkout` holds one pool connection, then asks the same pool for a second one inside `hold_seats`. With `max_size=10` per replica, ten checkouts can each hold one connection and wait for a second that never frees. The 30-second `PoolTimeout` then fails every waiter at once. The database is not the limit.\n\n**Existing behaviour**\n\n1. `checkout` takes a connection from `pool` at `app/checkout.py:6` and opens a transaction.\n2. `checkout` calls `hold_seats` at `app/checkout.py:12` while it still holds that connection.\n3. `hold_seats` takes a second connection from the same `pool` at `app/seats.py:5`.\n4. The pool allows 10 connections per replica at `app/db.py:8`, with a 30-second wait at `app/db.py:9`.\n\n**Timeline without the fix**\n\n1. At 19:00:01 on checkout-api-2, 14 checkouts are in flight. The pool shows `pool_in_use=10` and `pool_waiting=14`.\n2. Ten checkouts hold one connection each. Each waits at `seats.py:5` for a second one. Four more wait at `checkout.py:6` for a first one.\n3. No connection frees up. Each holder waits for a connection that only another holder could release. The pool is deadlocked.\n4. At 19:00:31, `PoolTimeout` fires on all 14 waiters, and they return 500 together.\n5. The timeouts roll back the ten transactions and free the ten connections. The waiters take them.\n6. At 19:01:02 the same deadlock forms again. Checkout freezes for 30 seconds, then every waiting request fails at once. The cycle repeats for as long as the sale runs.\n\nThe log supports this. pg-copperline shows 38 of 200 connections active at 19:00:05, so the database is not the limit. The limit is the app pool.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. Each checkout passes its `conn` into `hold_seats`. `hold_seats` takes no second connection.\n4. Each checkout finishes its seat hold and order update on that one connection, then releases it.\n5. The four queued checkouts get a connection as soon as one is released. They do not wait 30 seconds.\n6. Each checkout commits its order and seat hold together. The pool stays busy but does not freeze.\n\n**What changes**\n\n- `app/seats.py` old: `hold_seats(event_id, seat_ids)` opens its own `pool.connection()` at line 5. New: `hold_seats(conn, event_id, seat_ids)` uses the `conn` it receives and opens no connection.\n- `app/checkout.py` old: line 12 calls `hold_seats(order.event_id, order.seat_ids)`. New: line 12 calls `hold_seats(conn, order.event_id, order.seat_ids)`.\n\n**Recommendation.** Aelita recommends passing `conn` into `hold_seats`. It removes the nested acquisition, so each checkout needs one connection. It also puts the seat hold inside the order transaction. Today the hold commits on its own connection, so a failed order leaves its seats held for 10 minutes. The cost is a two-line signature change. It breaks any caller that omits `conn`, and this repo has one caller, `app/checkout.py:12`. Raising `max_size` would only move the deadlock to a higher load, so Aelita does not recommend it. The change is two-way. Reverting the two lines undoes it, and the deadlock returns. Aelita checked this by reading the code and the log. The directory has no tests, so the fix is not run.\n\n**Alternative: hold seats before the order transaction.** `checkout` calls `hold_seats` first, on its own connection, then opens the order transaction. This removes the nesting and changes only `app/checkout.py`. It costs more: the seat hold commits before the order exists, so a failed insert leaves seats held for 10 minutes with no order. It becomes the primary option if `hold_seats` moves to a service that cannot share a connection. It is also two-way, and reverting the call order undoes it.\n\n**Decision.** Aelita takes passing `conn` into `hold_seats`. **Next step.** Aelita changes `app/seats.py` and `app/checkout.py`.",
-  "ttft_ms": 1557,
+  "result": "**Conclusion.** `checkout` holds one pool connection while it asks the same pool for a second. At on-sale load, every connection in a process is held by a request that waits for another, so nothing finishes until `PoolTimeout` fires. Aelita recommends passing the open connection into `hold_seats`, so each request needs only one.\n\n**Timeline without the fix**\n\nThe log lines come from `checkout-api-2`. All four replicas run the same image.\n\n1. A request enters `checkout` and takes connection 1 from the pool at `app/checkout.py:6`. It opens a transaction on that connection.\n2. Inside that transaction, `hold_seats` asks the pool for connection 2 at `app/seats.py:5`. Connection 1 stays held.\n3. At 19:00:01 the process shows `pool_in_use=10` and `pool_waiting=14`. Every connection is held by a request waiting for a second one.\n4. Nothing can finish, so nothing is released. Postgres is not the limit: 38 of 200 connections are active at 19:00:05.\n5. At 19:00:31 each waiter raises `PoolTimeout` after 30 seconds. The 14 requests return HTTP 500 together.\n6. The failed requests release their first connections. The next waiters take them and wait for a second connection again.\n7. The same cycle repeats at 19:01:02, so the freeze returns every 30 seconds.\n\n**Why normal traffic works.** A second connection is free unless all 10 connections in one process are held at once. Normal traffic never reaches that count.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `checkout` passes connection 1 into `hold_seats`. `hold_seats` runs its `UPDATE` on that connection and does not ask the pool.\n3. Each request needs one connection. Requests finish, and each release lets the next waiter run.\n4. The wait queue drains in milliseconds, and no `PoolTimeout` fires.\n5. The seat hold and the order insert now commit or roll back together.\n\n**What changes**\n\n- `app/seats.py` old: `hold_seats(event_id, seat_ids)` opens its own `pool.connection()`. New: `hold_seats(conn, event_id, seat_ids)` runs on the connection it receives.\n- `app/checkout.py` old: line 12 calls `hold_seats(order.event_id, order.seat_ids)`. New: it calls `hold_seats(conn, order.event_id, order.seat_ids)`.\n\n**Recommendation.** Aelita recommends passing the open connection into `hold_seats`, because no request then waits for a second connection. It costs one signature change in two files. The only caller in this repository is `app/checkout.py:12`. The seat row locks now last until the order commits, which is a short transaction. It is a two-way decision. The response is still `{\"order_id\": ...}`, and the SQL and tables are unchanged. The undo is to restore the old `hold_seats` signature and its `pool.connection()` call.\n\n**Alternative: call `hold_seats` before the transaction.** Move the call out of the `pool.connection()` block in `app/checkout.py`, as its own pool call. Each request then holds at most one connection, so the stall cannot form. It needs no signature change, but the seat hold and order insert stay in separate transactions. It becomes the primary choice if `hold_seats` must keep its own transaction for another caller. It is two-way. The undo is to move the call back inside the block.\n\n**Dropped: raise `max_size` above 10.** The stall still happens once one process has `max_size` checkouts in flight.\n\n**Dropped: keep the code as is.** The freeze repeats at every on-sale.\n\n**Decision.** Aelita takes the recommendation. **Next step.** Aelita changes `hold_seats` and its call in `app/checkout.py` to use the open connection.",
+  "ttft_ms": 1358,
   "type": "result",
-  "duration_ms": 53408,
-  "uuid": "16f1208c-4444-4e72-8a50-4a63d7aa21e1",
-  "ttft_stream_ms": 1271,
-  "time_to_request_ms": 687,
-  "first_content_frame_ms": 1271,
+  "duration_ms": 48360,
+  "uuid": "c34bdae2-36f9-4239-9c71-90ef769c3b1b",
+  "ttft_stream_ms": 1172,
+  "time_to_request_ms": 451,
+  "first_content_frame_ms": 1172,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

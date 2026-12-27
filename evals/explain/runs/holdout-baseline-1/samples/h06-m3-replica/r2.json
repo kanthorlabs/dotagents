@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 42864,
+  "duration_api_ms": 54996,
   "stop_reason": "end_turn",
-  "session_id": "9d929fc0-7671-4235-b876-c16204fb1b8d",
-  "total_cost_usd": 0.007209080000000001,
+  "session_id": "280133b0-fba2-4f4a-95a6-51b86f791bc6",
+  "total_cost_usd": 0.0073777899999999995,
   "usage": {
-    "input_tokens": 8,
-    "cache_creation_input_tokens": 8996,
-    "cache_read_input_tokens": 46358,
-    "output_tokens": 9891,
+    "input_tokens": 6,
+    "cache_creation_input_tokens": 4165,
+    "cache_read_input_tokens": 33319,
+    "output_tokens": 12422,
     "output_tokens_details": {
-      "thinking_tokens": 7215
+      "thinking_tokens": 10086
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 8996,
+      "ephemeral_1h_input_tokens": 4165,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 4466,
-        "cache_read_input_tokens": 14045,
-        "cache_creation_input_tokens": 4826,
+        "output_tokens": 11227,
+        "cache_read_input_tokens": 12013,
+        "cache_creation_input_tokens": 2364,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 4826
+          "ephemeral_1h_input_tokens": 2364
         },
         "type": "message"
       }
@@ -39,17 +39,17 @@
   },
   "modelUsage": {
     "claude-haiku-5-5": {
-      "inputTokens": 8,
-      "outputTokens": 9891,
-      "cacheReadInputTokens": 46358,
-      "cacheCreationInputTokens": 8996,
+      "inputTokens": 6,
+      "outputTokens": 12422,
+      "cacheReadInputTokens": 33319,
+      "cacheCreationInputTokens": 4165,
       "webSearchRequests": 0,
-      "costUSD": 0.007209080000000001,
+      "costUSD": 0.0073777899999999995,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 7215,
+      "thinkingTokens": 10086,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 8996,
+      "cacheCreationEphemeral1hInputTokens": 4165,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -85,17 +85,17 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 12,
+  "num_turns": 10,
   "subtype": "success",
   "api_error_status": null,
-  "result": "**Conclusion.** Changing only the `osprey-primary` secret to `osprey-replica` makes the 01:00 run fail. The job writes on its connection twice, and the replica rejects both writes. Aelita recommends splitting the job: reads go to the replica, and the one insert stays on the primary.\n\n**Timeline without the fix**\n\n1. `deploy/cronjob.yaml` starts the pod at 01:00 with `DATABASE_URL` set to `pg-osprey-2`.\n2. `jobs/nightly_report.py` opens one connection to `pg-osprey-2`.\n3. `revenue_by_region` runs a plain `SELECT`. It succeeds.\n4. `churn_by_plan` runs `CREATE TEMP TABLE churn_window`. The hot standby rejects it, according to `docs/database.md`.\n5. The exception stops `main()`. `write_pdf` and `record_run` never run.\n6. **The nightly report is never produced.** Kubernetes retries the pod up to the default backoff limit of 6, and each attempt fails at step 4.\n\n**Timeline with the fix**, diverges at step 1.\n\n1. `deploy/cronjob.yaml` starts the pod with `DATABASE_REPLICA_URL` from `osprey-replica` and `DATABASE_URL` from `osprey-primary`.\n2. `revenue_by_region` runs on the replica. It succeeds.\n3. `churn_by_plan` runs one read-only `WITH churn_window AS (...)` statement on the replica. It succeeds.\n4. `write_pdf` writes `nightly-<yesterday>.pdf` to `/srv/osprey/reports`.\n5. `record_run` inserts into `report_runs` on the primary. The primary takes one small write and no heavy reads.\n\n**What changes**\n\n- `deploy/cronjob.yaml` old: one `DATABASE_URL` from `osprey-primary`. New: add `DATABASE_REPLICA_URL` from `osprey-replica`, key `url`, and keep `DATABASE_URL`. Bump the image tag to a new build.\n- `jobs/nightly_report.py` old: one `psycopg.connect(os.environ[\"DATABASE_URL\"])` for all steps. New: a replica connection for `revenue_by_region` and `churn_by_plan`, and a primary connection for `record_run`.\n- `reports/queries.py` old: `churn_by_plan` runs `CREATE TEMP TABLE`, then a `SELECT`. New: one `WITH churn_window AS (...)` statement. Remove `CHURN_WINDOW`.\n\n**Recommendation.** Aelita recommends the split, because it removes the cause: the job's writes run on the replica connection. It moves the heavy reads off the primary and keeps the `report_runs` insert working. Cost: one env var, two small code changes, and a new image. The report reads yesterday's rows, so the replica must replay up to midnight by 01:00. Lag above about one hour would make the report miss invoices. The p99 lag is 2 seconds. The read-only behaviour comes from `docs/database.md`. I have not run the queries against `pg-osprey-2`. Class: you reserved this ruling, so treat it as one-way. Undo: revert the three files and the image tag. No data is lost.\n\n**Alternative: keep the job on the primary.** Nothing changes. The job keeps running at 88% CPU and checkout p95 rises to 1,900 ms each night, per the 26 October log. It becomes the primary when the replica lag can exceed one hour at 01:00.\n\n**Dropped:** pointing the job at the replica with no code change. It fails at step 4.\n\n**Question.** Do you approve the split: reads on `osprey-replica`, the `report_runs` insert on `osprey-primary`, and one read-only churn query? Or do you keep the job on the primary?",
-  "ttft_ms": 1591,
+  "result": "**Conclusion.** Pointing the job at the replica as it stands breaks the job. Aelita recommends a split: reads go to `pg-osprey-2`, and the `report_runs` row stays on `pg-osprey-1`.\n\n**Timeline with the proposed change**, `osprey-primary` swapped for `osprey-replica`.\n\n1. 01:00 UTC: cron starts `osprey-nightly-report`. `DATABASE_URL` points at `pg-osprey-2`.\n2. `revenue_by_region` runs its SELECT on `pg-osprey-2`. It succeeds.\n3. `churn_by_plan` runs `CREATE TEMP TABLE churn_window` on `pg-osprey-2`. The hot standby rejects every write, so the job fails here.\n4. The job exits. `write_pdf` and `record_run` never run. No report exists for yesterday. `restartPolicy` is `Never`, so nothing retries.\n\n**Timeline with the fix**, diverges at step 1.\n\n1. 01:00 UTC: cron starts the job. `DATABASE_URL` still reads `osprey-primary`. `REPLICA_DATABASE_URL` reads `osprey-replica`.\n2. `revenue_by_region` runs its SELECT on `pg-osprey-2`. It succeeds.\n3. `churn_by_plan` runs one SELECT with a CTE on `pg-osprey-2`. No temp table means no write. It succeeds.\n4. `write_pdf` writes the PDF. `record_run` inserts one row into `report_runs` on `pg-osprey-1`, which accepts it.\n\n**What changes**\n\n- `deploy/cronjob.yaml`: old behaviour: one `DATABASE_URL` from `osprey-primary`. New behaviour: `DATABASE_URL` stays on `osprey-primary`, and `REPLICA_DATABASE_URL` is added from `osprey-replica`, key `url`.\n- `jobs/nightly_report.py`: old behaviour: `main` opens one connection from `DATABASE_URL`. New behaviour: `main` opens a replica connection for the two reads and a primary connection for `record_run`.\n- `reports/queries.py`: old behaviour: `churn_by_plan` creates a temp table, then selects from it. New behaviour: `churn_by_plan` runs one SELECT with `WITH churn_window AS (...)`.\n\n**Recommendation.** Aelita recommends the split. It moves every report read off the primary and keeps the one write where the primary accepts it. It costs one query rewrite and one extra connection. The rewrite must return the same rows as the temp table, so test it against the old output. The replica also serves dashboards, and it may slow them at 01:00. The repo holds no replica metrics, so its headroom is unverified.\nIt is one-way. The job pod gains read access to the `osprey-replica` secret, and that changes who can read a secret. Undo means reverting both files and redeploying. No data is lost.\n\n**Alternative: move only the revenue query.** Keep the temp table on `pg-osprey-1`. This beats the recommendation when the churn rewrite is too risky. Its cost: the churn scan still loads the primary, and how much load that removes is unverified. It is one-way too, for the same secret reason.\n\n**Dropped:** point the whole job at the replica with the one-line secret change. The job fails at step 3 every night.\n\n**Dropped:** leave the job on the primary. The 01:00 load stays. The log shows checkout API p95 at 1,900 ms during the run.\n\n**Question.** Do you approve the split: the replica for reads, the primary for `record_run`, and a rewritten `churn_by_plan`?",
+  "ttft_ms": 2373,
   "type": "result",
-  "duration_ms": 43441,
-  "uuid": "22e7b3d8-7d59-4719-83dc-4b75a8cf510f",
-  "ttft_stream_ms": 1159,
-  "time_to_request_ms": 513,
-  "first_content_frame_ms": 1160,
+  "duration_ms": 55836,
+  "uuid": "a8b0e7e6-8ffd-4222-b181-16c76d587308",
+  "ttft_stream_ms": 1853,
+  "time_to_request_ms": 814,
+  "first_content_frame_ms": 1853,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

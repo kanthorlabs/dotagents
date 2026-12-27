@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 80816,
+  "duration_api_ms": 75374,
   "stop_reason": "end_turn",
-  "session_id": "6dce3e2e-f38e-48b0-9580-f22b4a09f9ec",
-  "total_cost_usd": 0.01039902,
+  "session_id": "8afd93f6-8d1d-4d04-bc64-53cd2b03f01c",
+  "total_cost_usd": 0.01001586,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 4683,
-    "cache_read_input_tokens": 31482,
-    "output_tokens": 18294,
+    "cache_creation_input_tokens": 4762,
+    "cache_read_input_tokens": 32586,
+    "output_tokens": 17474,
     "output_tokens_details": {
-      "thinking_tokens": 15830
+      "thinking_tokens": 14981
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 4683,
+      "ephemeral_1h_input_tokens": 4762,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 17049,
-        "cache_read_input_tokens": 11433,
-        "cache_creation_input_tokens": 2537,
+        "output_tokens": 16250,
+        "cache_read_input_tokens": 11865,
+        "cache_creation_input_tokens": 2521,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 2537
+          "ephemeral_1h_input_tokens": 2521
         },
         "type": "message"
       }
@@ -40,16 +40,16 @@
   "modelUsage": {
     "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 18294,
-      "cacheReadInputTokens": 31482,
-      "cacheCreationInputTokens": 4683,
+      "outputTokens": 17474,
+      "cacheReadInputTokens": 32586,
+      "cacheCreationInputTokens": 4762,
       "webSearchRequests": 0,
-      "costUSD": 0.01039902,
+      "costUSD": 0.01001586,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 15830,
+      "thinkingTokens": 14981,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 4683,
+      "cacheCreationEphemeral1hInputTokens": 4762,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -88,14 +88,14 @@
   "num_turns": 11,
   "subtype": "success",
   "api_error_status": null,
-  "result": "**Aelita recommends approving the proposal with one added edit in `ingest/store.py`.** Without that edit, `latest_reading` can show an older value after a redelivery. You reserved this ruling, so I classify it as one-way.\n\n**Timeline without the fix** (today: `max_ack_pending: 1`, `max_deliver: 1`)\n\n1. Device D1 sends reading A at 0 s. The handler receives A. No other reading is in flight.\n2. `save_reading` raises `TransientError`. `with_retries` sleeps 2, 4, 8, 16, 32 s in the process.\n3. The consumer waits 62 s. Every other device's reading queues behind A. The log shows 17 such stalls on 26 October.\n4. If the process crashes during the wait, A is never acked. `max_deliver: 1` means JetStream never redelivers it, so A is lost.\n\n**Timeline with the proposal**, diverges at step 2. D1 later sends B at 30 s and C at 60 s. A fails on its first five deliveries. B and C save at once.\n\n2. A fails at 0 s. The handler calls `msg.nak(delay=2)` and returns at once. The consumer delivers B, C and other devices' readings without waiting.\n3. A fails again at 2, 6, 14 and 30 s. B saves at 30 s and C at 60 s.\n4. A's sixth delivery succeeds at 62 s. `UPSERT_LATEST` overwrites C with A. `latest_reading` shows A until D1 sends its next reading at 90 s.\n\n**Timeline with the proposal and the guard**, diverges at step 4.\n\n4. A's sixth delivery succeeds at 62 s. The guard in `UPSERT_LATEST` skips the write, because C's `read_at` (60 s) is newer. `latest_reading` keeps C.\n5. `readings` still stores A at 0 s, because `INSERT_HISTORY` has no guard.\n\n**What changes**\n\n- `ingest/handler.py` `on_reading`: old behaviour is `with_retries(...)`. New behaviour: on `TransientError`, call `msg.nak(delay=DELAYS[num_delivered - 1])` while `num_delivered` is below 6. At 6, publish to `ingest.dlq` and ack.\n- `ingest/retry.py`: delete the file.\n- `deploy/consumer.yaml`: `max_ack_pending` changes from `1` to `256`. `max_deliver` changes from `1` to `6`.\n- `ingest/store.py` `UPSERT_LATEST`: add `WHERE latest_reading.read_at < EXCLUDED.read_at`. This edit is not in the proposal.\n\n**Recommendation.** Aelita recommends approving the proposal with the `store.py` guard. It removes the in-process sleep that causes the stalls. `max_deliver: 6` also redelivers a reading after a crash, where today it is lost. It costs one SQL clause. Without the guard, `latest_reading` can hold a value up to one reading interval old, and longer if a device goes silent. A failover longer than about 62 s sends readings to `ingest.dlq` under both designs, so this is not a regression. The proposal also does not say what happens to a non-`TransientError`. Today those go straight to the DLQ. `ingest/errors.py`, which defines `TransientError`, is not in this repository, so I could not confirm what raises it.\n\n**Undo.** Restore `retry.py`, the `with_retries` call and the old YAML values. Readings already in `ingest.dlq` need a manual replay. The undo costs a second deploy.\n\n**Alternative: keep `max_ack_pending: 1` and shorten the in-process wait.** This avoids the ordering risk and the SQL change. It still freezes the consumer on every stall, so it fails the proposal's goal. It becomes the primary if you rule out any change to `latest_reading`.\n\n**Question.** Do you approve the proposal with the `store.py` guard, or reject it?",
-  "ttft_ms": 1711,
+  "result": "**Conclusion.** Aelita recommends approving the proposal only with a guard on `UPSERT_LATEST` in `ingest/store.py`. As written, a retried reading can overwrite a newer value in `latest_reading`, and the `freezer-temp-high` alert reads that table.\n\n**Existing behaviour.**\n1. `deploy/consumer.yaml` sets `max_ack_pending: 1`, so `ingest` holds one reading at a time.\n2. `ingest/retry.py` sleeps 2, 4, 8, 16 and 32 seconds inside the handler before the last attempt.\n\n**Timeline without the fix.** Reading R1 for freezer-07 at 10:00:00, value -10.\n1. `ingest` delivers R1. `save_reading` raises `TransientError`.\n2. `with_retries` sleeps 2, 4, 8, 16 and 32 seconds.\n3. For 62 seconds, no other reading is delivered.\n4. Readings queue up for every device. On 26 October, 17 stalls did this, and the failover lag peaked at 41,200 messages.\n\n**Timeline with the fix**, diverges at step 3. The inversion needs R1 to fail for more than 30 seconds, the gap between one device's readings.\n3. R1 fails. The handler calls `msg.nak(delay=2)`. `ingest` delivers other readings meanwhile.\n4. R1 fails on deliveries 2 to 5, at 2, 6, 14 and 30 seconds after step 3.\n5. R2 for freezer-07 (value -20, read at 10:00:30) saves at 30 seconds. `latest_reading` holds -20.\n6. R1 saves on delivery 6, at 62 seconds. `UPSERT_LATEST` overwrites -20 with -10 and `read_at` 10:00:00.\n7. `freezer-temp-high` reads -10 while the sensor reads -20. The alert stays above -15.\n\n**What changes**\n- `ingest/handler.py`: old `with_retries(lambda: save_reading(reading))`. New: on `TransientError`, call `msg.nak(delay=...)`. At delivery 6, publish to `ingest.dlq` and ack. Other exceptions still go to `ingest.dlq` at once. The proposal does not state this rule.\n- `ingest/retry.py`: delete, as proposed.\n- `deploy/consumer.yaml`: `max_ack_pending` changes from 1 to 256. `max_deliver` changes from 1 to 6.\n- `ingest/store.py`: add `WHERE latest_reading.read_at < EXCLUDED.read_at` to `UPSERT_LATEST`. The proposal does not include this change.\n\n**Recommendation and alternatives.** Aelita recommends approving the proposal with the `store.py` guard. It removes the stalls, and the guard stops the stale overwrite. The cost is one query change. What can break: delivery becomes at-least-once. If `ingest` saves a reading and crashes before the ack, the reading arrives again and `readings` gets a duplicate row. Today `max_deliver: 1` prevents that. The repo has no schema file, so I cannot verify a unique key on `readings`. The class is one-way. It changes which value `latest_reading` holds, which the alert reads, and it changes delivery semantics. The undo is to restore `retry.py` and set both consumer values back to 1. That brings back the stalls, and any duplicate rows stay.\n\n- **Dropped:** approving the proposal as written. It leaves stale overwrites in `latest_reading`.\n- **Dropped:** rejecting it and keeping the loop. It changes nothing, so the 62-second stalls stay.\n- **Alternative:** a unique key on `readings (device_id, read_at)` with `ON CONFLICT DO NOTHING`. It removes the duplicate risk. It needs a migration, so it is one-way. It becomes the primary option if duplicates show up in reports.\n\n**Question.** Do you approve the proposal with the `ingest/store.py` guard added, or reject it?",
+  "ttft_ms": 1477,
   "type": "result",
-  "duration_ms": 81377,
-  "uuid": "812b14b6-7db9-4e77-ab27-b336effe250e",
-  "ttft_stream_ms": 1164,
-  "time_to_request_ms": 517,
-  "first_content_frame_ms": 1164,
+  "duration_ms": 75799,
+  "uuid": "f8662c9c-43a2-464c-910a-94bd6b37c376",
+  "ttft_stream_ms": 1040,
+  "time_to_request_ms": 397,
+  "first_content_frame_ms": 1041,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

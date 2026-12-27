@@ -1,31 +1,31 @@
 {
-  "key": "c8ee83e953895b32b1e150d2f2b0aeced1d9c81db98599637218c684b70007f1",
-  "cost_usd": 0.030104600000000002,
+  "key": "2de1169b23ff0e2a66641cc3bde65bd364f475b44cb68abc59b5a8656daff7c5",
+  "cost_usd": 0.0231786,
   "reader": {
-    "decision": "Approved: apply the three edits (ack after success with prefetch set to CONCURRENCY, catch, log and nack in the handler, and a 90 s grace period). Track two items separately: whether the meter dedupes on `ref`, and a dead-letter queue.",
-    "decision_reason": "The early ack explains the silent losses, and acking after success makes a killed job redeliver. The stated cost, a restarted job and a possible double bill after a crash in a narrow window, is better than losing thumbnails, and the edits can be reverted.",
+    "decision": "Approve the manual-ack fix in `worker/consume.py`, with prefetch set to `CONCURRENCY`, and ask Billing in parallel to confirm that `meter.internal` dedupes on `ref`.",
+    "decision_reason": "Manual ack removes the cause and also covers crashes, OOM kills and node loss, which a longer grace period does not. Duplicate usage is a bounded risk that Billing can correct, though that takes their help.",
     "reconstruction": {
-      "problem": "The consumer acks each job on delivery, before it runs. During a deploy, the 20 s grace period expires before the 60 s drain finishes, and SIGKILL stops the running jobs.",
-      "what_breaks": "RabbitMQ has already deleted the messages, so nothing redelivers them. Four uploads in the last deploy got no thumbnail, no usage event and no error line.",
-      "fix": "Turn off auto_ack, set prefetch to CONCURRENCY, and ack after success from the pool thread through add_callback_threadsafe. In the handler, catch exceptions, log them with the upload ID and nack without requeue. Raise the grace period from 20 s to 90 s.",
-      "cost": "A redelivered job restarts from zero, and a crash between record_usage and the ack bills the upload twice, unless the meter dedupes on ref, which is unknown. With no dead-letter queue, a job that raises is logged and then dropped."
+      "problem": "The worker uses auto_ack, so RabbitMQ deletes each job on delivery. On deploy, SIGKILL arrives 20 s after SIGTERM, before video jobs of 25 to 70 s can finish.",
+      "what_breaks": "In-flight uploads get no thumbnail, only a placeholder, and no error is logged. Separately, exceptions in handle are never logged because the future is discarded.",
+      "fix": "Set auto_ack=False with prefetch equal to CONCURRENCY, ack after handle returns through add_callback_threadsafe, and on exception log the traceback and nack without requeue.",
+      "cost": "Redelivery: a crash between record_usage and the ack records usage twice, unless meter.internal dedupes on ref, which is unverified."
     },
-    "undo_cost": "Revert the three edits. The message states there are no stored data, schema or queue changes.",
+    "undo_cost": "Revert the code and ask Billing to correct any duplicate usage records. The message calls this a one-way decision.",
     "follow_up_questions": [],
-    "closing_answer": "no question"
+    "closing_answer": "Yes, I approve the manual-ack fix and accept the duplicate-usage risk while Billing confirms whether `meter.internal` dedupes on `ref`."
   },
   "raw": {
-    "duration_api_ms": 7992,
+    "duration_api_ms": 4575,
     "stop_reason": "tool_use",
-    "session_id": "67a005f7-97ed-4e6d-b3e2-9ac391596369",
-    "total_cost_usd": 0.030104600000000002,
+    "session_id": "cec8d869-d57c-4159-8e4c-0f3ef5824e17",
+    "total_cost_usd": 0.0231786,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4470,
+      "cache_creation_input_tokens": 4071,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 1193,
+      "output_tokens": 660,
       "output_tokens_details": {
-        "thinking_tokens": 515
+        "thinking_tokens": 0
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -33,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4470,
+        "ephemeral_1h_input_tokens": 4071,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1193,
+          "output_tokens": 660,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4470,
+          "cache_creation_input_tokens": 4071,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4470
+            "ephemeral_1h_input_tokens": 4071
           },
           "type": "message"
         }
@@ -56,16 +56,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1193,
+        "outputTokens": 660,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4470,
+        "cacheCreationInputTokens": 4071,
         "webSearchRequests": 0,
-        "costUSD": 0.030104600000000002,
+        "costUSD": 0.0231786,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 515,
+        "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4470,
+        "cacheCreationEphemeral1hInputTokens": 4071,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -104,27 +104,27 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approved: apply the three edits (ack after success with prefetch set to CONCURRENCY, catch, log and nack in the handler, and a 90 s grace period). Track two items separately: whether the meter dedupes on `ref`, and a dead-letter queue.\",\"decision_reason\":\"The early ack explains the silent losses, and acking after success makes a killed job redeliver. The stated cost, a restarted job and a possible double bill after a crash in a narrow window, is better than losing thumbnails, and the edits can be reverted.\",\"reconstruction\":{\"problem\":\"The consumer acks each job on delivery, before it runs. During a deploy, the 20 s grace period expires before the 60 s drain finishes, and SIGKILL stops the running jobs.\",\"what_breaks\":\"RabbitMQ has already deleted the messages, so nothing redelivers them. Four uploads in the last deploy got no thumbnail, no usage event and no error line.\",\"fix\":\"Turn off auto_ack, set prefetch to CONCURRENCY, and ack after success from the pool thread through add_callback_threadsafe. In the handler, catch exceptions, log them with the upload ID and nack without requeue. Raise the grace period from 20 s to 90 s.\",\"cost\":\"A redelivered job restarts from zero, and a crash between record_usage and the ack bills the upload twice, unless the meter dedupes on ref, which is unknown. With no dead-letter queue, a job that raises is logged and then dropped.\"},\"undo_cost\":\"Revert the three edits. The message states there are no stored data, schema or queue changes.\",\"follow_up_questions\":[],\"closing_answer\":\"no question\"}",
+    "result": "{\"decision\":\"Approve the manual-ack fix in `worker/consume.py`, with prefetch set to `CONCURRENCY`, and ask Billing in parallel to confirm that `meter.internal` dedupes on `ref`.\",\"decision_reason\":\"Manual ack removes the cause and also covers crashes, OOM kills and node loss, which a longer grace period does not. Duplicate usage is a bounded risk that Billing can correct, though that takes their help.\",\"reconstruction\":{\"problem\":\"The worker uses auto_ack, so RabbitMQ deletes each job on delivery. On deploy, SIGKILL arrives 20 s after SIGTERM, before video jobs of 25 to 70 s can finish.\",\"what_breaks\":\"In-flight uploads get no thumbnail, only a placeholder, and no error is logged. Separately, exceptions in handle are never logged because the future is discarded.\",\"fix\":\"Set auto_ack=False with prefetch equal to CONCURRENCY, ack after handle returns through add_callback_threadsafe, and on exception log the traceback and nack without requeue.\",\"cost\":\"Redelivery: a crash between record_usage and the ack records usage twice, unless meter.internal dedupes on ref, which is unverified.\"},\"undo_cost\":\"Revert the code and ask Billing to correct any duplicate usage records. The message calls this a one-way decision.\",\"follow_up_questions\":[],\"closing_answer\":\"Yes, I approve the manual-ack fix and accept the duplicate-usage risk while Billing confirms whether `meter.internal` dedupes on `ref`.\"}",
     "structured_output": {
-      "decision": "Approved: apply the three edits (ack after success with prefetch set to CONCURRENCY, catch, log and nack in the handler, and a 90 s grace period). Track two items separately: whether the meter dedupes on `ref`, and a dead-letter queue.",
-      "decision_reason": "The early ack explains the silent losses, and acking after success makes a killed job redeliver. The stated cost, a restarted job and a possible double bill after a crash in a narrow window, is better than losing thumbnails, and the edits can be reverted.",
+      "decision": "Approve the manual-ack fix in `worker/consume.py`, with prefetch set to `CONCURRENCY`, and ask Billing in parallel to confirm that `meter.internal` dedupes on `ref`.",
+      "decision_reason": "Manual ack removes the cause and also covers crashes, OOM kills and node loss, which a longer grace period does not. Duplicate usage is a bounded risk that Billing can correct, though that takes their help.",
       "reconstruction": {
-        "problem": "The consumer acks each job on delivery, before it runs. During a deploy, the 20 s grace period expires before the 60 s drain finishes, and SIGKILL stops the running jobs.",
-        "what_breaks": "RabbitMQ has already deleted the messages, so nothing redelivers them. Four uploads in the last deploy got no thumbnail, no usage event and no error line.",
-        "fix": "Turn off auto_ack, set prefetch to CONCURRENCY, and ack after success from the pool thread through add_callback_threadsafe. In the handler, catch exceptions, log them with the upload ID and nack without requeue. Raise the grace period from 20 s to 90 s.",
-        "cost": "A redelivered job restarts from zero, and a crash between record_usage and the ack bills the upload twice, unless the meter dedupes on ref, which is unknown. With no dead-letter queue, a job that raises is logged and then dropped."
+        "problem": "The worker uses auto_ack, so RabbitMQ deletes each job on delivery. On deploy, SIGKILL arrives 20 s after SIGTERM, before video jobs of 25 to 70 s can finish.",
+        "what_breaks": "In-flight uploads get no thumbnail, only a placeholder, and no error is logged. Separately, exceptions in handle are never logged because the future is discarded.",
+        "fix": "Set auto_ack=False with prefetch equal to CONCURRENCY, ack after handle returns through add_callback_threadsafe, and on exception log the traceback and nack without requeue.",
+        "cost": "Redelivery: a crash between record_usage and the ack records usage twice, unless meter.internal dedupes on ref, which is unverified."
       },
-      "undo_cost": "Revert the three edits. The message states there are no stored data, schema or queue changes.",
+      "undo_cost": "Revert the code and ask Billing to correct any duplicate usage records. The message calls this a one-way decision.",
       "follow_up_questions": [],
-      "closing_answer": "no question"
+      "closing_answer": "Yes, I approve the manual-ack fix and accept the duplicate-usage risk while Billing confirms whether `meter.internal` dedupes on `ref`."
     },
-    "ttft_ms": 4848,
+    "ttft_ms": 4955,
     "type": "result",
-    "duration_ms": 8373,
-    "uuid": "72107838-e6f2-4228-8df6-26b9d0856f5a",
-    "ttft_stream_ms": 1361,
-    "time_to_request_ms": 381,
-    "first_content_frame_ms": 1361,
+    "duration_ms": 4969,
+    "uuid": "d564596e-9501-4e20-a24a-ce95e55ed4e9",
+    "ttft_stream_ms": 1484,
+    "time_to_request_ms": 392,
+    "first_content_frame_ms": 1484,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"
