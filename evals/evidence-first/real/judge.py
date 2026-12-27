@@ -39,7 +39,7 @@ def judge(batch):
         raw = structured_call(prompt, SCHEMA, BUDGET_USD)
         cost += raw.get("total_cost_usd", 0) or 0
         found = (raw.get("structured_output") or {}).get("verdicts", [])
-        verdicts = {v["id"]: v for v in found if v["id"] in by_id}
+        verdicts.update({v["id"]: v for v in found if v["id"] in by_id})
         if len(verdicts) == len(by_id):
             break
     for item_id, verdict in verdicts.items():
