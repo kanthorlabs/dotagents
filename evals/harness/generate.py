@@ -10,7 +10,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 SUITE = Path(os.environ["EVAL_SUITE"]).resolve()
 CASES = SUITE / os.environ.get("EVAL_CASES", "cases")
+BASE = SUITE / f"{CASES.name}-base"
 CONFIG = json.loads((SUITE / "suite.json").read_text())
+MODEL = os.environ.get("EVAL_MODEL", CONFIG["model"])
+EFFORT = os.environ.get("EVAL_EFFORT", CONFIG["effort"])
 POOL = 6
 BUDGET_USD = "1.00"
 TIMEOUT_SECONDS = 900
@@ -18,7 +21,7 @@ TIMEOUT_SECONDS = 900
 
 def command(skill_path, prompt):
     return [
-        "claude", "-p", "--safe-mode", "--model", CONFIG["model"], "--effort", CONFIG["effort"],
+        "claude", "-p", "--safe-mode", "--model", MODEL, "--effort", EFFORT,
         "--no-session-persistence", "--permission-prompts", "none",
         "--tools", CONFIG["tools"], "--output-format", "json",
         "--max-budget-usd", BUDGET_USD,
@@ -42,6 +45,8 @@ def generate(skill_path, case_dir, target):
     prompt = (case_dir / "prompt.md").read_text()
     workspace = Path(tempfile.mkdtemp(prefix=f"{SUITE.name}-eval-"))
     try:
+        if BASE.is_dir():
+            shutil.copytree(BASE, workspace, dirs_exist_ok=True)
         fixture = case_dir / "fixture"
         if fixture.is_dir():
             shutil.copytree(fixture, workspace, dirs_exist_ok=True)
@@ -63,18 +68,33 @@ def generate(skill_path, case_dir, target):
     return f"ok {target} {raw.get('total_cost_usd', 0):.3f} USD"
 
 
+def recorded_path(skill_path):
+    if skill_path.is_relative_to(REPO):
+        return str(skill_path.relative_to(REPO))
+    return skill_path.name
+
+
+def stop_on_other_settings(run_file):
+    if not run_file.exists():
+        return
+    earlier = json.loads(run_file.read_text())
+    if (earlier.get("model"), earlier.get("effort")) != (MODEL, EFFORT):
+        sys.exit(f"{run_file} holds a run with {earlier.get('model')}:{earlier.get('effort')}. Use another run name.")
+
+
 def main():
     skill_path = Path(sys.argv[1]).resolve()
     out_dir = Path(sys.argv[2]).resolve()
     repeats = int(sys.argv[3])
     out_dir.mkdir(parents=True, exist_ok=True)
+    stop_on_other_settings(out_dir / "run.json")
     shutil.copyfile(skill_path, out_dir / "skill.md")
     meta = {
-        "skill_path": os.path.relpath(skill_path, REPO),
+        "skill_path": recorded_path(skill_path),
         "skill_lines": len(skill_path.read_text().splitlines()),
         "repeats": repeats,
-        "model": CONFIG["model"],
-        "effort": CONFIG["effort"],
+        "model": MODEL,
+        "effort": EFFORT,
     }
     (out_dir / "run.json").write_text(json.dumps(meta, indent=2))
     jobs = []

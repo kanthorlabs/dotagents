@@ -59,6 +59,11 @@ first. Then take them from recent messages in the channel. Match the tone of
 the user in that channel. Name what the reader already knows from the thread.
 Do not repeat it.
 
+**Leave out what the reader must not read.** In the message that other
+people read, leave out private notes, confidential facts and the personal
+plans of a person, such as a leave. Use a leave to compute a date. Do not
+name the leave.
+
 **Brief a subagent with the list.** Give each subagent its sources, the facts
 that the thread already settles, and the claims to test. Ask it to label each
 claim VERIFIED or UNVERIFIED.
@@ -127,8 +132,9 @@ person:
    else. When the person is the user, mark each date in the report as "needs
    your confirmation".
 
-If you cannot read the tasks or the calendar, state the size of the work only.
-Leave the date to the person.
+If you cannot read the tasks or the calendar, say so. Then propose the
+earliest date that the readable facts allow, and mark it "needs your
+confirmation". Do not write a placeholder. Do not leave the date blank.
 
 ## 3. Ask gate
 
@@ -199,3 +205,6 @@ Run this check before you send the result.
 13. Read the required record location. State whether it exists and what
     its current state is (for example, that result cells are empty). When
     it does not exist, name the step to create it.
+14. Remove each ticket, each task and each offer that the question did not
+    ask for and that does not change the answer. Do this in the message and
+    in the report.

@@ -23,6 +23,7 @@ A suite directory holds:
   - `steps`: the suite scripts that run after generation, in order.
 - `cases/<id>/`: one directory per case, with `prompt.md` and an optional `fixture/`. Other files in the case directory belong to the suite steps.
 - `cases/<id>/fixture.json`: optional. It maps a workspace path to the file content. `generate.py` writes these files after it copies `fixture/`. Use it for a file that a gitignore rule excludes, for example `*.env`.
+- `<cases>-base/`: optional. A workspace that every case of the case directory `<cases>` shares. `generate.py` copies it first, then the case `fixture/` on top.
 - `measures.json`: the name of each measure.
 - `runs/`: the run output. Each run has `samples/<case>/r<n>.md`.
 
@@ -53,6 +54,7 @@ python3 harness/compare.py <suite>/runs/<run-name> <suite>/runs/baseline-1 <suit
 
 - Without `skill-path`, the run uses the `skill` of `suite.json`.
 - `EVAL_CASES=<dir>` selects another case directory of the suite, for example `holdout`.
+- `EVAL_MODEL=<model>` and `EVAL_EFFORT=<effort>` replace the `model` and the `effort` of `suite.json` for one run. `run.json` records the values that the run used.
 - Read the suite `README.md` for its measures, its baselines and its acceptance values.
 
 ## Add a suite

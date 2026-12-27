@@ -1,6 +1,6 @@
 # /evidence-first eval report
 
-- Skill: `../../../../../private/tmp/claude-501/-Users-tuanatelsa-Projects-elsa-features-learning-loop/2a8f0b1a-03bd-4d26-ab25-65c82d820c0f/scratchpad/ef-head.md`
+- Skill: `ef-head.md`
 - Skill line count: 178
 - Repeats: 5
 - Total score: 36/85 = 0.424
