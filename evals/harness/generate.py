@@ -68,14 +68,29 @@ def generate(skill_path, case_dir, target):
     return f"ok {target} {raw.get('total_cost_usd', 0):.3f} USD"
 
 
+def recorded_path(skill_path):
+    if skill_path.is_relative_to(REPO):
+        return str(skill_path.relative_to(REPO))
+    return skill_path.name
+
+
+def stop_on_other_settings(run_file):
+    if not run_file.exists():
+        return
+    earlier = json.loads(run_file.read_text())
+    if (earlier.get("model"), earlier.get("effort")) != (MODEL, EFFORT):
+        sys.exit(f"{run_file} holds a run with {earlier.get('model')}:{earlier.get('effort')}. Use another run name.")
+
+
 def main():
     skill_path = Path(sys.argv[1]).resolve()
     out_dir = Path(sys.argv[2]).resolve()
     repeats = int(sys.argv[3])
     out_dir.mkdir(parents=True, exist_ok=True)
+    stop_on_other_settings(out_dir / "run.json")
     shutil.copyfile(skill_path, out_dir / "skill.md")
     meta = {
-        "skill_path": os.path.relpath(skill_path, REPO),
+        "skill_path": recorded_path(skill_path),
         "skill_lines": len(skill_path.read_text().splitlines()),
         "repeats": repeats,
         "model": MODEL,
