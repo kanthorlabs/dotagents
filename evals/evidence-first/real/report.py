@@ -62,7 +62,7 @@ def fault_lines(rows, items, verdicts):
         faults = total - sum(counts[label] for label in NOT_A_FAULT)
         lines.append(f"| {version} | {len(sessions[version])} | {total} | {faults} | {100 * faults / total:.1f} | "
                      f"{rate(len(sessions_with_fault[version]), len(sessions[version]))} |")
-    lines += ["", "| Skill version | R7 Turns that end with a go-ahead ask | R8 Follow-ups that only request the draft |", "| --- | --- | --- |"]
+    lines += ["", "| Skill version | R7 Follow-ups that come after a go-ahead ask | R8 Follow-ups that only request the draft |", "| --- | --- | --- |"]
     for version in main_versions:
         mine = [item for item in items if version_of[item["sid"]] == version]
         lines.append(f"| {version} | {rate(sum(i['after_go_ahead_ask'] for i in mine), len(mine))} | "
