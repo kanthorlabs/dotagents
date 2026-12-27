@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 22586,
+  "duration_api_ms": 54307,
   "stop_reason": "end_turn",
-  "session_id": "6e8fe5b2-386d-4161-8d0b-d440f68571e5",
-  "total_cost_usd": 0.0438818,
+  "session_id": "baaf606f-cc92-4754-b564-a880beff21be",
+  "total_cost_usd": 0.00726613,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 2997,
-    "cache_read_input_tokens": 24118,
-    "output_tokens": 2947,
+    "cache_creation_input_tokens": 3782,
+    "cache_read_input_tokens": 32213,
+    "output_tokens": 12374,
     "output_tokens_details": {
-      "thinking_tokens": 937
+      "thinking_tokens": 10042
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 2997,
+      "ephemeral_1h_input_tokens": 3782,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 2023,
-        "cache_read_input_tokens": 8481,
-        "cache_creation_input_tokens": 2156,
+        "output_tokens": 11240,
+        "cache_read_input_tokens": 11480,
+        "cache_creation_input_tokens": 2228,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 2156
+          "ephemeral_1h_input_tokens": 2228
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
+    "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 2947,
-      "cacheReadInputTokens": 24118,
-      "cacheCreationInputTokens": 2997,
+      "outputTokens": 12374,
+      "cacheReadInputTokens": 32213,
+      "cacheCreationInputTokens": 3782,
       "webSearchRequests": 0,
-      "costUSD": 0.0438818,
+      "costUSD": 0.00726613,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 937,
+      "thinkingTokens": 10042,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 2997,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 3782,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -88,14 +88,15 @@
   "num_turns": 10,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`digest-builder` runs twice every Monday, once from the `ops-box-2` crontab and once from the Kubernetes CronJob. Aelita recommends removing the crontab line, which neither of your two fixes does. It is the step still open in the cutover checklist.\n\n**Timeline without the fix**\n\n1. Henrik Saar cuts the scheduled jobs over to Kubernetes. `docs/migrations/2026-09-k8s-cutover.md` leaves \"Remove the `digest_builder` line\" unchecked.\n2. Monday 06:00 UTC: cron on `ops-box-2` starts `jobs.digest_builder`, and the CronJob `digest-builder` starts a pod 2 seconds later.\n3. `concurrencyPolicy: Forbid` only guards runs of the CronJob against each other. It cannot see the cron job on `ops-box-2`.\n4. Each run inserts one `pending` row per active subscriber into `outbox`. `logs/digest-builder-2026-10-26.log` shows `enqueued=18412` from both.\n5. `db/schema.sql` has no unique constraint on `outbox`, so the table holds 36824 rows for 18412 subscribers.\n6. `send_pending` in `mailer/digest_mailer.py` sends every `pending` row. Each subscriber gets the digest twice.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. Monday 06:00 UTC: only the CronJob `digest-builder` starts.\n4. It inserts 18412 `pending` rows.\n5. `outbox` holds one row per subscriber.\n6. `send_pending` sends one digest per subscriber.\n\n**What changes**\n\n- `ops/hosts/ops-box-2/crontab`: delete line 3, `0 6 * * 1 ... jobs.digest_builder`. Keep line 2, `rotate-logs`.\n- `docs/migrations/2026-09-k8s-cutover.md`: tick the item \"Remove the `digest_builder` line\".\n\n**Recommendation.** Aelita recommends deleting the crontab line, because the duplicate run is the root cause. Both of your fixes only hide it. It costs one line, and it breaks nothing in the code. One thing I could not verify from the repo is whether the file in `ops/hosts/` is a copy of the live crontab. If it is, someone must also edit the live crontab on `ops-box-2`.\n\n**Alternative: unique index on `outbox(subscriber_id, digest_date)`.** It beats the recommendation as a backstop against any future double run. It costs more than it looks:\n- The existing duplicate rows must be deleted before the index can be created.\n- `INSERT` in `jobs/digest_builder.py:7` needs `ON CONFLICT DO NOTHING`. Without it, the second run crashes halfway on a unique violation.\n\nIt becomes the primary if the builder must stay on two schedulers.\n\n**Why not dedupe by email in `digest-mailer`.** It leaves the extra 18412 rows in `outbox` every week. It also drops legitimate rows if two subscribers share one address.\n\n**Question.** Do you approve deleting the `digest_builder` line from the `ops-box-2` crontab, with the unique index left as a later follow-up?",
-  "ttft_ms": 1734,
+  "result": "`digest_builder` runs twice every Monday, once from the `ops-box-2` crontab and once from the Kubernetes CronJob. `outbox` has no unique key, so both runs write a row per subscriber and both copies get sent. Aelita recommends the unique index on `outbox(subscriber_id, digest_date)`.\n\n**Timeline without the fix**\n\n1. **Cron starts the first run.** The `ops-box-2` crontab runs `jobs.digest_builder` at 06:00 on Monday.\n2. **The CronJob starts the second run.** The `digest-builder` CronJob runs the same job at the same time. Its `concurrencyPolicy: Forbid` cannot see the crontab run. The duplicates began with the first Kubernetes run on 22 September.\n3. **Both runs insert rows.** `build()` in `jobs/digest_builder.py` inserts one `outbox` row per active subscriber. The `INSERT` has no conflict clause, and the table has no unique constraint.\n4. **The log confirms two copies.** For 2026-10-26, both runs log `enqueued=18412`. Each subscriber now has two pending rows for one `digest_date`.\n5. **The mailer sends both.** `send_pending` in `mailer/digest_mailer.py` selects every pending row and sends each one.\n6. **Subscribers get two digests.** Nothing in the database rejects the second row, so each subscriber receives the digest twice.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. **The second run skips duplicates.** The `INSERT` adds `ON CONFLICT (subscriber_id, digest_date) DO NOTHING`. Whichever run writes second skips each row the first run wrote.\n4. **`outbox` holds one row per subscriber.** The unique index keeps this true for every future run, including a manual rerun.\n5. **The mailer sends one copy.** `send_pending` needs no change.\n6. **Subscribers get one digest.** The duplicate rows are gone from the queue before sending.\n\n**What changes**\n\n- `db/schema.sql`: old, `outbox` has no unique key on `(subscriber_id, digest_date)`. New, add `CREATE UNIQUE INDEX` on that pair.\n- `jobs/digest_builder.py`: old, `build()` uses a plain `INSERT`. New, the `INSERT` adds `ON CONFLICT (subscriber_id, digest_date) DO NOTHING`.\n- Production `outbox`: delete one row of each duplicate pair before the index is created. The index fails until this runs.\n\n**Recommendation and alternatives.** Aelita recommends the unique index, because it stops duplicate rows at the write, for every run. It costs one schema change, one clause in the builder, and the deletion of duplicate rows. Without the clause, the second run crashes on its first insert. It relies on both runs computing the same `digest_date`, which the 2026-10-26 log shows. It is one-way: the deleted rows cannot come back without a backup. Dropping the index undoes the schema change.\n\n**Alternative: dedupe in the mailer.** Change `send_pending` to send once per email address. It beats the index because it ships in one deploy and deletes no rows. It leaves duplicate rows in `outbox`, so the next double run doubles them again. It becomes the primary choice if the deletion cannot be approved now.\n\n**Root cause, separately.** The second scheduler is the cause. The cutover checklist in `docs/migrations/2026-09-k8s-cutover.md` already lists removing the `digest_builder` line from `ops-box-2` as open. Removing it stops future duplicates. It does not clean the rows already written, so it does not replace the index.\n\n**Question.** Do you approve the unique index on `outbox(subscriber_id, digest_date)`, including the deletion of the duplicate rows it needs?",
+  "ttft_ms": 1614,
   "type": "result",
-  "duration_ms": 22932,
-  "uuid": "07323178-b3d6-4ace-a296-33c2b6b68b8f",
-  "ttft_stream_ms": 1294,
-  "time_to_request_ms": 317,
-  "first_content_frame_ms": 1295,
+  "duration_ms": 54747,
+  "uuid": "c26c77ca-95fc-46e2-a337-29601ce800aa",
+  "ttft_stream_ms": 1159,
+  "time_to_request_ms": 422,
+  "first_content_frame_ms": 1159,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

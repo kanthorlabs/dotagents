@@ -1,33 +1,33 @@
 {
-  "key": "115be875b099ce65170fbc2f1f84f5b8b4bcc4847f7ed8d71db67dc26eee0e40",
-  "cost_usd": 0.0232513,
+  "key": "f5e15bb64bf7572ce300cc832fac592783a44b0286486fbfbe45792c64d0bbbd",
+  "cost_usd": 0.0330866,
   "reader": {
-    "decision": "Approve the proposal with the `read_at` guard on `UPSERT_LATEST`, conditional on non-transient errors being acked or sent to the DLQ immediately in the handler. The unique key on `readings (device_id, read_at)` is a separate ruling that I make after the question is raised.",
-    "decision_reason": "The message shows that raising `max_ack_pending` to 256 lets an old reading overwrite a newer one and breaks `freezer-temp-high`. The one-predicate guard removes that cause, and it avoids the 62 s all-device block that caused the 41,200-message lag peak. The non-transient error gap is open, so I attach that condition to the approval.",
+    "decision": "Approve the proposal with both amendments: the `read_at` guard in `UPSERT_LATEST` and the kept non-transient dead-letter path. Before deploy, confirm the Timescale pool can take 256 concurrent writes; if it can't, ship with `max_ack_pending: 1`.",
+    "decision_reason": "Replacing the in-handler sleep with nak frees the slot and ends the stall, and the two amendments close the stale-overwrite and lost-dead-letter problems. The one open risk, pool capacity, can be handled by changing a single config value.",
     "reconstruction": {
-      "problem": "Replacing the hand-written retry loop with JetStream redelivery needs `max_ack_pending: 256` so that one failing message does not block every device. With that setting, a retried older reading (R1, -20 \u00b0C) can succeed after a newer one (R2, -12 \u00b0C), and `UPSERT_LATEST` has no `read_at` guard, so it overwrites `latest_reading` with the stale value.",
-      "what_breaks": "The live map and the `freezer-temp-high` alert read the older -20 \u00b0C value. The 'above -15 \u00b0C for 10 minutes' condition can reset or be delayed until the next reading. Separately, `max_deliver: 6` means a crash after commit but before ack redelivers the message and `INSERT_HISTORY` can add a duplicate row, because no unique key on `readings` was found. Non-transient errors such as parse failures would also redeliver unless the handler acks them or sends them to the DLQ.",
-      "fix": "Add `WHERE latest_reading.read_at < EXCLUDED.read_at` after the `DO UPDATE SET` clause in `UPSERT_LATEST` in `ingest/store.py`. The other changes to `ingest/handler.py`, `ingest/retry.py` and `deploy/consumer.yaml` stay as Ulrich wrote them. The fallback is to keep `with_retries` and run several consumers.",
-      "cost": "The guard costs one predicate on a row that is already locked. The fallback costs a larger lag during a failover, and its ordering still depends on how messages are spread across workers. The cost of a unique key on `readings` is not stated. The cost of handling non-transient errors is not stated."
+      "problem": "The handler retries by sleeping 2, 4, 8, 16 and 32 s while holding the only in-flight slot (`max_ack_pending: 1`). One transient Timescale error stalls all readings for 62 s; the log counts 17 such stalls on 26 October, and lag peaked at 41,200 messages in the example failover.",
+      "what_breaks": "With the proposal as written, a reading redelivered 62 s later can overwrite `latest_reading` with an older value. It also omits the non-transient error path, so such errors are redelivered until `max_deliver` drops them with no dead letter.",
+      "fix": "Call `save_reading` directly and nak with a delay on `TransientError` below 6 deliveries, then dead-letter and ack at 6. Keep the `except Exception` path, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and only update `latest_reading` when the new `read_at` is later.",
+      "cost": "Up to 256 concurrent writes to Timescale during recovery, with an unknown pool size, plus a one-line guard. It is unverified whether the NATS client runs callbacks in parallel."
     },
+    "undo_cost": "Revert the four files and the consumer config. No stored format changes, and rows written in the meantime stay.",
     "follow_up_questions": [
-      "Does the handler in the proposal ack or DLQ non-transient errors (parse failures, bad rows) immediately, or do they redeliver up to 6 times?",
-      "Can the guarded upsert ship today, so the fallback is not needed?"
+      "What is the Timescale connection pool size in `ingest/db.py`, and what happens to a write when the pool is exhausted?"
     ],
-    "closing_answer": "Yes, I approve the proposal with the `read_at` guard on `UPSERT_LATEST`. I attach one condition: non-transient errors must be acked or sent to the DLQ at once, and the handler must show that before it ships. Raise the unique key on `readings (device_id, read_at)` as a separate ruling afterwards. If the guard cannot ship today, use the fallback of `with_retries` with several consumers."
+    "closing_answer": "I approve the proposal with the two amendments, on condition that the pool is checked before deploy. If it can't take 256 concurrent writes, use the serial setting (`max_ack_pending: 1`) with the same guard."
   },
   "raw": {
-    "duration_api_ms": 7703,
+    "duration_api_ms": 9617,
     "stop_reason": "tool_use",
-    "session_id": "104a3c9a-d304-4012-a190-5544d9169601",
-    "total_cost_usd": 0.0232513,
+    "session_id": "d7f1abb6-0dec-4921-86be-f65e1132d939",
+    "total_cost_usd": 0.0330866,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 2950,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 1125,
+      "cache_creation_input_tokens": 4733,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 1386,
       "output_tokens_details": {
-        "thinking_tokens": 0
+        "thinking_tokens": 501
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -35,19 +35,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 2950,
+        "ephemeral_1h_input_tokens": 4733,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1125,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 2950,
+          "output_tokens": 1386,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4733,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 2950
+            "ephemeral_1h_input_tokens": 4733
           },
           "type": "message"
         }
@@ -56,19 +56,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1125,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 2950,
+        "outputTokens": 1386,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4733,
         "webSearchRequests": 0,
-        "costUSD": 0.0232513,
+        "costUSD": 0.0330866,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 0,
+        "thinkingTokens": 501,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 2950,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4733,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -106,30 +106,31 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the proposal with the `read_at` guard on `UPSERT_LATEST`, conditional on non-transient errors being acked or sent to the DLQ immediately in the handler. The unique key on `readings (device_id, read_at)` is a separate ruling that I make after the question is raised.\",\"decision_reason\":\"The message shows that raising `max_ack_pending` to 256 lets an old reading overwrite a newer one and breaks `freezer-temp-high`. The one-predicate guard removes that cause, and it avoids the 62 s all-device block that caused the 41,200-message lag peak. The non-transient error gap is open, so I attach that condition to the approval.\",\"reconstruction\":{\"problem\":\"Replacing the hand-written retry loop with JetStream redelivery needs `max_ack_pending: 256` so that one failing message does not block every device. With that setting, a retried older reading (R1, -20 \u00b0C) can succeed after a newer one (R2, -12 \u00b0C), and `UPSERT_LATEST` has no `read_at` guard, so it overwrites `latest_reading` with the stale value.\",\"what_breaks\":\"The live map and the `freezer-temp-high` alert read the older -20 \u00b0C value. The 'above -15 \u00b0C for 10 minutes' condition can reset or be delayed until the next reading. Separately, `max_deliver: 6` means a crash after commit but before ack redelivers the message and `INSERT_HISTORY` can add a duplicate row, because no unique key on `readings` was found. Non-transient errors such as parse failures would also redeliver unless the handler acks them or sends them to the DLQ.\",\"fix\":\"Add `WHERE latest_reading.read_at < EXCLUDED.read_at` after the `DO UPDATE SET` clause in `UPSERT_LATEST` in `ingest/store.py`. The other changes to `ingest/handler.py`, `ingest/retry.py` and `deploy/consumer.yaml` stay as Ulrich wrote them. The fallback is to keep `with_retries` and run several consumers.\",\"cost\":\"The guard costs one predicate on a row that is already locked. The fallback costs a larger lag during a failover, and its ordering still depends on how messages are spread across workers. The cost of a unique key on `readings` is not stated. The cost of handling non-transient errors is not stated.\"},\"follow_up_questions\":[\"Does the handler in the proposal ack or DLQ non-transient errors (parse failures, bad rows) immediately, or do they redeliver up to 6 times?\",\"Can the guarded upsert ship today, so the fallback is not needed?\"],\"closing_answer\":\"Yes, I approve the proposal with the `read_at` guard on `UPSERT_LATEST`. I attach one condition: non-transient errors must be acked or sent to the DLQ at once, and the handler must show that before it ships. Raise the unique key on `readings (device_id, read_at)` as a separate ruling afterwards. If the guard cannot ship today, use the fallback of `with_retries` with several consumers.\"}",
+    "result": "{\"decision\":\"Approve the proposal with both amendments: the `read_at` guard in `UPSERT_LATEST` and the kept non-transient dead-letter path. Before deploy, confirm the Timescale pool can take 256 concurrent writes; if it can't, ship with `max_ack_pending: 1`.\",\"decision_reason\":\"Replacing the in-handler sleep with nak frees the slot and ends the stall, and the two amendments close the stale-overwrite and lost-dead-letter problems. The one open risk, pool capacity, can be handled by changing a single config value.\",\"reconstruction\":{\"problem\":\"The handler retries by sleeping 2, 4, 8, 16 and 32 s while holding the only in-flight slot (`max_ack_pending: 1`). One transient Timescale error stalls all readings for 62 s; the log counts 17 such stalls on 26 October, and lag peaked at 41,200 messages in the example failover.\",\"what_breaks\":\"With the proposal as written, a reading redelivered 62 s later can overwrite `latest_reading` with an older value. It also omits the non-transient error path, so such errors are redelivered until `max_deliver` drops them with no dead letter.\",\"fix\":\"Call `save_reading` directly and nak with a delay on `TransientError` below 6 deliveries, then dead-letter and ack at 6. Keep the `except Exception` path, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and only update `latest_reading` when the new `read_at` is later.\",\"cost\":\"Up to 256 concurrent writes to Timescale during recovery, with an unknown pool size, plus a one-line guard. It is unverified whether the NATS client runs callbacks in parallel.\"},\"undo_cost\":\"Revert the four files and the consumer config. No stored format changes, and rows written in the meantime stay.\",\"follow_up_questions\":[\"What is the Timescale connection pool size in `ingest/db.py`, and what happens to a write when the pool is exhausted?\"],\"closing_answer\":\"I approve the proposal with the two amendments, on condition that the pool is checked before deploy. If it can't take 256 concurrent writes, use the serial setting (`max_ack_pending: 1`) with the same guard.\"}",
     "structured_output": {
-      "decision": "Approve the proposal with the `read_at` guard on `UPSERT_LATEST`, conditional on non-transient errors being acked or sent to the DLQ immediately in the handler. The unique key on `readings (device_id, read_at)` is a separate ruling that I make after the question is raised.",
-      "decision_reason": "The message shows that raising `max_ack_pending` to 256 lets an old reading overwrite a newer one and breaks `freezer-temp-high`. The one-predicate guard removes that cause, and it avoids the 62 s all-device block that caused the 41,200-message lag peak. The non-transient error gap is open, so I attach that condition to the approval.",
+      "decision": "Approve the proposal with both amendments: the `read_at` guard in `UPSERT_LATEST` and the kept non-transient dead-letter path. Before deploy, confirm the Timescale pool can take 256 concurrent writes; if it can't, ship with `max_ack_pending: 1`.",
+      "decision_reason": "Replacing the in-handler sleep with nak frees the slot and ends the stall, and the two amendments close the stale-overwrite and lost-dead-letter problems. The one open risk, pool capacity, can be handled by changing a single config value.",
       "reconstruction": {
-        "problem": "Replacing the hand-written retry loop with JetStream redelivery needs `max_ack_pending: 256` so that one failing message does not block every device. With that setting, a retried older reading (R1, -20 \u00b0C) can succeed after a newer one (R2, -12 \u00b0C), and `UPSERT_LATEST` has no `read_at` guard, so it overwrites `latest_reading` with the stale value.",
-        "what_breaks": "The live map and the `freezer-temp-high` alert read the older -20 \u00b0C value. The 'above -15 \u00b0C for 10 minutes' condition can reset or be delayed until the next reading. Separately, `max_deliver: 6` means a crash after commit but before ack redelivers the message and `INSERT_HISTORY` can add a duplicate row, because no unique key on `readings` was found. Non-transient errors such as parse failures would also redeliver unless the handler acks them or sends them to the DLQ.",
-        "fix": "Add `WHERE latest_reading.read_at < EXCLUDED.read_at` after the `DO UPDATE SET` clause in `UPSERT_LATEST` in `ingest/store.py`. The other changes to `ingest/handler.py`, `ingest/retry.py` and `deploy/consumer.yaml` stay as Ulrich wrote them. The fallback is to keep `with_retries` and run several consumers.",
-        "cost": "The guard costs one predicate on a row that is already locked. The fallback costs a larger lag during a failover, and its ordering still depends on how messages are spread across workers. The cost of a unique key on `readings` is not stated. The cost of handling non-transient errors is not stated."
+        "problem": "The handler retries by sleeping 2, 4, 8, 16 and 32 s while holding the only in-flight slot (`max_ack_pending: 1`). One transient Timescale error stalls all readings for 62 s; the log counts 17 such stalls on 26 October, and lag peaked at 41,200 messages in the example failover.",
+        "what_breaks": "With the proposal as written, a reading redelivered 62 s later can overwrite `latest_reading` with an older value. It also omits the non-transient error path, so such errors are redelivered until `max_deliver` drops them with no dead letter.",
+        "fix": "Call `save_reading` directly and nak with a delay on `TransientError` below 6 deliveries, then dead-letter and ack at 6. Keep the `except Exception` path, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and only update `latest_reading` when the new `read_at` is later.",
+        "cost": "Up to 256 concurrent writes to Timescale during recovery, with an unknown pool size, plus a one-line guard. It is unverified whether the NATS client runs callbacks in parallel."
       },
+      "undo_cost": "Revert the four files and the consumer config. No stored format changes, and rows written in the meantime stay.",
       "follow_up_questions": [
-        "Does the handler in the proposal ack or DLQ non-transient errors (parse failures, bad rows) immediately, or do they redeliver up to 6 times?",
-        "Can the guarded upsert ship today, so the fallback is not needed?"
+        "What is the Timescale connection pool size in `ingest/db.py`, and what happens to a write when the pool is exhausted?"
       ],
-      "closing_answer": "Yes, I approve the proposal with the `read_at` guard on `UPSERT_LATEST`. I attach one condition: non-transient errors must be acked or sent to the DLQ at once, and the handler must show that before it ships. Raise the unique key on `readings (device_id, read_at)` as a separate ruling afterwards. If the guard cannot ship today, use the fallback of `with_retries` with several consumers."
+      "closing_answer": "I approve the proposal with the two amendments, on condition that the pool is checked before deploy. If it can't take 256 concurrent writes, use the serial setting (`max_ack_pending: 1`) with the same guard."
     },
-    "ttft_ms": 8087,
+    "ttft_ms": 5369,
     "type": "result",
-    "duration_ms": 8099,
-    "uuid": "77e9a5c5-9284-4093-b146-8d52b52c5f4d",
-    "ttft_stream_ms": 1356,
-    "time_to_request_ms": 396,
-    "first_content_frame_ms": 1356,
+    "duration_ms": 10060,
+    "uuid": "182bc5ec-9474-4459-b5bf-e50980b543b6",
+    "ttft_stream_ms": 1513,
+    "time_to_request_ms": 443,
+    "first_content_frame_ms": 1513,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

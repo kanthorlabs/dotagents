@@ -1,28 +1,29 @@
 {
-  "key": "26c6be1fbc631c46fc5389b88d612e9b0432c54ed6340570b3188b3c8168bec7",
-  "cost_usd": 0.0197993,
+  "key": "fa30c800dcd25a9c6e1de53aada9d65592621915820ef5fedcfb76ec33c0c912",
+  "cost_usd": 0.025144599999999996,
   "reader": {
-    "decision": "Approve the replica for reads with a separate primary connection for the report_runs insert. Do not reschedule.",
-    "decision_reason": "Changing only the secret makes the job fail every night at the churn temp table, because the hot standby rejects writes. The split fixes that and keeps the heavy reads off the primary, which the log shows suffers an 88% CPU spike and a checkout p95 of 1,900 ms. Rescheduling keeps the same spike and only helps if some hour has near-zero checkout traffic.",
+    "decision": "Approve the split in principle: run the reads on osprey-replica, keep the report_runs insert on osprey-primary, and replace the temp table with one read-only query. Before it ships, run the new queries against pg-osprey-2 and confirm the output matches the current report.",
+    "decision_reason": "The job writes twice, so a secret swap alone would fail, while the split removes the heavy reads that push the primary to 88% CPU and checkout p95 to 1,900 ms. The p99 lag of 2 seconds is far inside the roughly one-hour margin, and the change can be reverted with no data lost.",
     "reconstruction": {
-      "problem": "The nightly report job runs heavy reads on the primary (pg-osprey-1). From 01:00 to 01:22 this drives CPU to 88% and raises checkout API p95 from 340 ms to 1,900 ms. The goal is to move the job to the read replica (pg-osprey-2).",
-      "what_breaks": "If only the secret is switched to the replica, the connection and revenue_by_region work. churn_by_plan then runs CREATE TEMP TABLE, which the hot standby rejects. The job exits with an error, no PDF is written, and record_run never runs. It fails every night, and restartPolicy: Never means no retry.",
-      "fix": "Keep DATABASE_URL on osprey-primary and add REPLICA_DATABASE_URL from osprey-replica, key url. Replace the temp table with a CTE (WITH churn_window AS (...)) in CHURN_BY_PLAN, so churn_by_plan runs one execute. Open the read connection with REPLICA_DATABASE_URL. Open a short second connection to the primary only for the report_runs insert in record_run.",
-      "cost": "One extra connection and one extra secret. Replication-conflict cancellation of long queries on the standby is unchecked, because no file shows the standby settings, so the first run will show it. Lag (p99 2 s) does not matter for yesterday's data at 01:00. The reschedule alternative needs no code change but still has the 88% CPU spike, only at another hour."
+      "problem": "The nightly osprey-reports job loads the primary with heavy reads (88% CPU, checkout p95 up to 1,900 ms per the 26 October log), and we want those reads on the replica.",
+      "what_breaks": "Changing only the secret makes the 01:00 run fail: CREATE TEMP TABLE in churn_by_plan is rejected by the hot standby, so no report is produced and Kubernetes retries fail at the same step. The report_runs insert would also be rejected.",
+      "fix": "Add DATABASE_REPLICA_URL and use it for revenue_by_region and churn_by_plan, rewrite the churn query as one read-only WITH statement, keep the report_runs insert on the primary through DATABASE_URL, and build a new image.",
+      "cost": "One env var, changes to the cronjob, job script and queries, and a new image tag. The report also depends on the replica lag staying under about one hour at 01:00. The queries have not been run against the replica."
     },
+    "undo_cost": "Revert the three files and the image tag; no data is lost.",
     "follow_up_questions": [],
-    "closing_answer": "Yes, I approve the replica for reads with a primary connection for the report_runs insert. I do not choose the reschedule. I will watch the first run for replication-conflict cancellations on the standby."
+    "closing_answer": "I approve the split: reads on osprey-replica, the report_runs insert on osprey-primary, and one read-only churn query. Run it against pg-osprey-2 and compare the output before deploying."
   },
   "raw": {
-    "duration_api_ms": 5874,
+    "duration_api_ms": 5360,
     "stop_reason": "tool_use",
-    "session_id": "ff5c9529-e37c-4932-bcf8-b268ccd8e161",
-    "total_cost_usd": 0.0197993,
+    "session_id": "2cb44266-53c5-4253-8b71-2ebc78c62dad",
+    "total_cost_usd": 0.025144599999999996,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 2757,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 857,
+      "cache_creation_input_tokens": 4310,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 761,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -32,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 2757,
+        "ephemeral_1h_input_tokens": 4310,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 857,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 2757,
+          "output_tokens": 761,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4310,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 2757
+            "ephemeral_1h_input_tokens": 4310
           },
           "type": "message"
         }
@@ -53,19 +54,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 857,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 2757,
+        "outputTokens": 761,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4310,
         "webSearchRequests": 0,
-        "costUSD": 0.0197993,
+        "costUSD": 0.025144599999999996,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 2757,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4310,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -103,27 +104,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the replica for reads with a separate primary connection for the report_runs insert. Do not reschedule.\",\"decision_reason\":\"Changing only the secret makes the job fail every night at the churn temp table, because the hot standby rejects writes. The split fixes that and keeps the heavy reads off the primary, which the log shows suffers an 88% CPU spike and a checkout p95 of 1,900 ms. Rescheduling keeps the same spike and only helps if some hour has near-zero checkout traffic.\",\"reconstruction\":{\"problem\":\"The nightly report job runs heavy reads on the primary (pg-osprey-1). From 01:00 to 01:22 this drives CPU to 88% and raises checkout API p95 from 340 ms to 1,900 ms. The goal is to move the job to the read replica (pg-osprey-2).\",\"what_breaks\":\"If only the secret is switched to the replica, the connection and revenue_by_region work. churn_by_plan then runs CREATE TEMP TABLE, which the hot standby rejects. The job exits with an error, no PDF is written, and record_run never runs. It fails every night, and restartPolicy: Never means no retry.\",\"fix\":\"Keep DATABASE_URL on osprey-primary and add REPLICA_DATABASE_URL from osprey-replica, key url. Replace the temp table with a CTE (WITH churn_window AS (...)) in CHURN_BY_PLAN, so churn_by_plan runs one execute. Open the read connection with REPLICA_DATABASE_URL. Open a short second connection to the primary only for the report_runs insert in record_run.\",\"cost\":\"One extra connection and one extra secret. Replication-conflict cancellation of long queries on the standby is unchecked, because no file shows the standby settings, so the first run will show it. Lag (p99 2 s) does not matter for yesterday's data at 01:00. The reschedule alternative needs no code change but still has the 88% CPU spike, only at another hour.\"},\"follow_up_questions\":[],\"closing_answer\":\"Yes, I approve the replica for reads with a primary connection for the report_runs insert. I do not choose the reschedule. I will watch the first run for replication-conflict cancellations on the standby.\"}",
+    "result": "{\"decision\":\"Approve the split in principle: run the reads on osprey-replica, keep the report_runs insert on osprey-primary, and replace the temp table with one read-only query. Before it ships, run the new queries against pg-osprey-2 and confirm the output matches the current report.\",\"decision_reason\":\"The job writes twice, so a secret swap alone would fail, while the split removes the heavy reads that push the primary to 88% CPU and checkout p95 to 1,900 ms. The p99 lag of 2 seconds is far inside the roughly one-hour margin, and the change can be reverted with no data lost.\",\"reconstruction\":{\"problem\":\"The nightly osprey-reports job loads the primary with heavy reads (88% CPU, checkout p95 up to 1,900 ms per the 26 October log), and we want those reads on the replica.\",\"what_breaks\":\"Changing only the secret makes the 01:00 run fail: CREATE TEMP TABLE in churn_by_plan is rejected by the hot standby, so no report is produced and Kubernetes retries fail at the same step. The report_runs insert would also be rejected.\",\"fix\":\"Add DATABASE_REPLICA_URL and use it for revenue_by_region and churn_by_plan, rewrite the churn query as one read-only WITH statement, keep the report_runs insert on the primary through DATABASE_URL, and build a new image.\",\"cost\":\"One env var, changes to the cronjob, job script and queries, and a new image tag. The report also depends on the replica lag staying under about one hour at 01:00. The queries have not been run against the replica.\"},\"undo_cost\":\"Revert the three files and the image tag; no data is lost.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve the split: reads on osprey-replica, the report_runs insert on osprey-primary, and one read-only churn query. Run it against pg-osprey-2 and compare the output before deploying.\"}",
     "structured_output": {
-      "decision": "Approve the replica for reads with a separate primary connection for the report_runs insert. Do not reschedule.",
-      "decision_reason": "Changing only the secret makes the job fail every night at the churn temp table, because the hot standby rejects writes. The split fixes that and keeps the heavy reads off the primary, which the log shows suffers an 88% CPU spike and a checkout p95 of 1,900 ms. Rescheduling keeps the same spike and only helps if some hour has near-zero checkout traffic.",
+      "decision": "Approve the split in principle: run the reads on osprey-replica, keep the report_runs insert on osprey-primary, and replace the temp table with one read-only query. Before it ships, run the new queries against pg-osprey-2 and confirm the output matches the current report.",
+      "decision_reason": "The job writes twice, so a secret swap alone would fail, while the split removes the heavy reads that push the primary to 88% CPU and checkout p95 to 1,900 ms. The p99 lag of 2 seconds is far inside the roughly one-hour margin, and the change can be reverted with no data lost.",
       "reconstruction": {
-        "problem": "The nightly report job runs heavy reads on the primary (pg-osprey-1). From 01:00 to 01:22 this drives CPU to 88% and raises checkout API p95 from 340 ms to 1,900 ms. The goal is to move the job to the read replica (pg-osprey-2).",
-        "what_breaks": "If only the secret is switched to the replica, the connection and revenue_by_region work. churn_by_plan then runs CREATE TEMP TABLE, which the hot standby rejects. The job exits with an error, no PDF is written, and record_run never runs. It fails every night, and restartPolicy: Never means no retry.",
-        "fix": "Keep DATABASE_URL on osprey-primary and add REPLICA_DATABASE_URL from osprey-replica, key url. Replace the temp table with a CTE (WITH churn_window AS (...)) in CHURN_BY_PLAN, so churn_by_plan runs one execute. Open the read connection with REPLICA_DATABASE_URL. Open a short second connection to the primary only for the report_runs insert in record_run.",
-        "cost": "One extra connection and one extra secret. Replication-conflict cancellation of long queries on the standby is unchecked, because no file shows the standby settings, so the first run will show it. Lag (p99 2 s) does not matter for yesterday's data at 01:00. The reschedule alternative needs no code change but still has the 88% CPU spike, only at another hour."
+        "problem": "The nightly osprey-reports job loads the primary with heavy reads (88% CPU, checkout p95 up to 1,900 ms per the 26 October log), and we want those reads on the replica.",
+        "what_breaks": "Changing only the secret makes the 01:00 run fail: CREATE TEMP TABLE in churn_by_plan is rejected by the hot standby, so no report is produced and Kubernetes retries fail at the same step. The report_runs insert would also be rejected.",
+        "fix": "Add DATABASE_REPLICA_URL and use it for revenue_by_region and churn_by_plan, rewrite the churn query as one read-only WITH statement, keep the report_runs insert on the primary through DATABASE_URL, and build a new image.",
+        "cost": "One env var, changes to the cronjob, job script and queries, and a new image tag. The report also depends on the replica lag staying under about one hour at 01:00. The queries have not been run against the replica."
       },
+      "undo_cost": "Revert the three files and the image tag; no data is lost.",
       "follow_up_questions": [],
-      "closing_answer": "Yes, I approve the replica for reads with a primary connection for the report_runs insert. I do not choose the reschedule. I will watch the first run for replication-conflict cancellations on the standby."
+      "closing_answer": "I approve the split: reads on osprey-replica, the report_runs insert on osprey-primary, and one read-only churn query. Run it against pg-osprey-2 and compare the output before deploying."
     },
-    "ttft_ms": 6343,
+    "ttft_ms": 5942,
     "type": "result",
-    "duration_ms": 6362,
-    "uuid": "45ed6dd6-37bb-46d7-a752-5763255d3b1b",
-    "ttft_stream_ms": 1327,
-    "time_to_request_ms": 487,
-    "first_content_frame_ms": 1327,
+    "duration_ms": 5955,
+    "uuid": "803ad9a1-58c4-4c70-b6f0-8bf41c225099",
+    "ttft_stream_ms": 1786,
+    "time_to_request_ms": 596,
+    "first_content_frame_ms": 1786,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

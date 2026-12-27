@@ -1,28 +1,29 @@
 {
-  "key": "3a37fec207d8dc69c286dfc5a64fbdb7d0a7569656186dd04db0f2300adf3b1a",
-  "cost_usd": 0.020115300000000003,
+  "key": "8e05d8eb224cfb4c02455360a610cbc39868be26a1ea4e53d26e7b7d7e6442da",
+  "cost_usd": 0.023918599999999998,
   "reader": {
-    "decision": "Approve the split: reads (revenue_by_region, churn_by_plan) on pg-osprey-2, record_run INSERT on pg-osprey-1, temp table folded into a subquery. Proceed with the three file changes.",
-    "decision_reason": "Only changing the secret would break the job (CREATE TEMP TABLE and the INSERT are rejected on the hot standby), while the split removes the heavy reads from the primary at the cost of a second connection and a query rewrite. The 2-second p99 lag is negligible for a 01:00 job reporting on yesterday.",
+    "decision": "Approve the recommended split: run the report reads on the replica and keep the single report_runs insert on the primary, with all three edits.",
+    "decision_reason": "A plain repoint fails every night because the job writes twice and the replica rejects writes. The split removes the report reads from the primary, keeps the run record without needing to verify outside readers, and can be reverted with no data loss.",
     "reconstruction": {
-      "problem": "The nightly report job saturates the primary pg-osprey-1 from 01:00 to 01:22 (CPU 31% to 88%, checkout p95 340 ms to 1,900 ms). Simply repointing it at the read replica pg-osprey-2 is not possible because the job also writes.",
-      "what_breaks": "If only the secret is swapped to osprey-replica, churn_by_plan's CREATE TEMP TABLE is rejected by the hot standby, the job exits before write_pdf, no PDF is produced, and restartPolicy: Never means no report that day. Even without the temp table, record_run's INSERT would fail on the replica.",
-      "fix": "Keep DATABASE_URL (osprey-primary) and add REPLICA_URL from secret osprey-replica key url in deploy/cronjob.yaml. In jobs/nightly_report.py, use a replica connection for the two reports and a primary connection only for record_run. In reports/queries.py, delete CHURN_WINDOW and fold its WHERE into a subquery in CHURN_BY_PLAN so churn_by_plan is a single SELECT.",
-      "cost": "A second connection and secret, plus a query rewrite with some risk of changing churn results. Reads may be up to about 2 seconds stale (p99 lag), negligible at 01:00 for yesterday's data. The alternative of keeping the temp table on the primary is a smaller change but retains part of the load."
+      "problem": "We want the nightly osprey report job to run against the read replica to take load off the primary; on the primary, a 26 October run raised checkout p95 from 330 ms to 1,900 ms and primary CPU to 88%.",
+      "what_breaks": "Changing only DATABASE_URL makes the job fail every night: the replica rejects CREATE TEMP TABLE churn_window (and the report_runs insert), so no PDF is written, and Kubernetes retries fail the same way.",
+      "fix": "Replace the temp table with a CTE in a single SELECT, point DATABASE_URL at osprey-replica, and add PRIMARY_DATABASE_URL so record_run uses a second connection to the primary. Edits are in deploy/cronjob.yaml, reports/queries.py and jobs/nightly_report.py.",
+      "cost": "Three edits, one extra connection and secret reference each night, and one small insert still on the primary. Counts must match the temp-table version, so the day filter must stay the same. Data may lag by up to about 2 s at p99."
     },
+    "undo_cost": "Revert the three edits; this restores the primary load and loses no data.",
     "follow_up_questions": [],
-    "closing_answer": "Yes, I approve the split: reads on pg-osprey-2, record_run on pg-osprey-1, and the temp table folded into a subquery."
+    "closing_answer": "I approve the recommended split and do not pick dropping the run record."
   },
   "raw": {
-    "duration_api_ms": 5954,
+    "duration_api_ms": 4773,
     "stop_reason": "tool_use",
-    "session_id": "9ad2bc53-8b30-4cfc-8e49-3117ae3173d9",
-    "total_cost_usd": 0.020115300000000003,
+    "session_id": "f60fed07-2abc-42a8-93b7-6b3f150ff748",
+    "total_cost_usd": 0.023918599999999998,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 2841,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 855,
+      "cache_creation_input_tokens": 4226,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 672,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -32,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 2841,
+        "ephemeral_1h_input_tokens": 4226,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 855,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 2841,
+          "output_tokens": 672,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4226,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 2841
+            "ephemeral_1h_input_tokens": 4226
           },
           "type": "message"
         }
@@ -53,19 +54,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 855,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 2841,
+        "outputTokens": 672,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4226,
         "webSearchRequests": 0,
-        "costUSD": 0.020115300000000003,
+        "costUSD": 0.023918599999999998,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 2841,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4226,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -103,27 +104,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the split: reads (revenue_by_region, churn_by_plan) on pg-osprey-2, record_run INSERT on pg-osprey-1, temp table folded into a subquery. Proceed with the three file changes.\",\"decision_reason\":\"Only changing the secret would break the job (CREATE TEMP TABLE and the INSERT are rejected on the hot standby), while the split removes the heavy reads from the primary at the cost of a second connection and a query rewrite. The 2-second p99 lag is negligible for a 01:00 job reporting on yesterday.\",\"reconstruction\":{\"problem\":\"The nightly report job saturates the primary pg-osprey-1 from 01:00 to 01:22 (CPU 31% to 88%, checkout p95 340 ms to 1,900 ms). Simply repointing it at the read replica pg-osprey-2 is not possible because the job also writes.\",\"what_breaks\":\"If only the secret is swapped to osprey-replica, churn_by_plan's CREATE TEMP TABLE is rejected by the hot standby, the job exits before write_pdf, no PDF is produced, and restartPolicy: Never means no report that day. Even without the temp table, record_run's INSERT would fail on the replica.\",\"fix\":\"Keep DATABASE_URL (osprey-primary) and add REPLICA_URL from secret osprey-replica key url in deploy/cronjob.yaml. In jobs/nightly_report.py, use a replica connection for the two reports and a primary connection only for record_run. In reports/queries.py, delete CHURN_WINDOW and fold its WHERE into a subquery in CHURN_BY_PLAN so churn_by_plan is a single SELECT.\",\"cost\":\"A second connection and secret, plus a query rewrite with some risk of changing churn results. Reads may be up to about 2 seconds stale (p99 lag), negligible at 01:00 for yesterday's data. The alternative of keeping the temp table on the primary is a smaller change but retains part of the load.\"},\"follow_up_questions\":[],\"closing_answer\":\"Yes, I approve the split: reads on pg-osprey-2, record_run on pg-osprey-1, and the temp table folded into a subquery.\"}",
+    "result": "{\"decision\":\"Approve the recommended split: run the report reads on the replica and keep the single report_runs insert on the primary, with all three edits.\",\"decision_reason\":\"A plain repoint fails every night because the job writes twice and the replica rejects writes. The split removes the report reads from the primary, keeps the run record without needing to verify outside readers, and can be reverted with no data loss.\",\"reconstruction\":{\"problem\":\"We want the nightly osprey report job to run against the read replica to take load off the primary; on the primary, a 26 October run raised checkout p95 from 330 ms to 1,900 ms and primary CPU to 88%.\",\"what_breaks\":\"Changing only DATABASE_URL makes the job fail every night: the replica rejects CREATE TEMP TABLE churn_window (and the report_runs insert), so no PDF is written, and Kubernetes retries fail the same way.\",\"fix\":\"Replace the temp table with a CTE in a single SELECT, point DATABASE_URL at osprey-replica, and add PRIMARY_DATABASE_URL so record_run uses a second connection to the primary. Edits are in deploy/cronjob.yaml, reports/queries.py and jobs/nightly_report.py.\",\"cost\":\"Three edits, one extra connection and secret reference each night, and one small insert still on the primary. Counts must match the temp-table version, so the day filter must stay the same. Data may lag by up to about 2 s at p99.\"},\"undo_cost\":\"Revert the three edits; this restores the primary load and loses no data.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve the recommended split and do not pick dropping the run record.\"}",
     "structured_output": {
-      "decision": "Approve the split: reads (revenue_by_region, churn_by_plan) on pg-osprey-2, record_run INSERT on pg-osprey-1, temp table folded into a subquery. Proceed with the three file changes.",
-      "decision_reason": "Only changing the secret would break the job (CREATE TEMP TABLE and the INSERT are rejected on the hot standby), while the split removes the heavy reads from the primary at the cost of a second connection and a query rewrite. The 2-second p99 lag is negligible for a 01:00 job reporting on yesterday.",
+      "decision": "Approve the recommended split: run the report reads on the replica and keep the single report_runs insert on the primary, with all three edits.",
+      "decision_reason": "A plain repoint fails every night because the job writes twice and the replica rejects writes. The split removes the report reads from the primary, keeps the run record without needing to verify outside readers, and can be reverted with no data loss.",
       "reconstruction": {
-        "problem": "The nightly report job saturates the primary pg-osprey-1 from 01:00 to 01:22 (CPU 31% to 88%, checkout p95 340 ms to 1,900 ms). Simply repointing it at the read replica pg-osprey-2 is not possible because the job also writes.",
-        "what_breaks": "If only the secret is swapped to osprey-replica, churn_by_plan's CREATE TEMP TABLE is rejected by the hot standby, the job exits before write_pdf, no PDF is produced, and restartPolicy: Never means no report that day. Even without the temp table, record_run's INSERT would fail on the replica.",
-        "fix": "Keep DATABASE_URL (osprey-primary) and add REPLICA_URL from secret osprey-replica key url in deploy/cronjob.yaml. In jobs/nightly_report.py, use a replica connection for the two reports and a primary connection only for record_run. In reports/queries.py, delete CHURN_WINDOW and fold its WHERE into a subquery in CHURN_BY_PLAN so churn_by_plan is a single SELECT.",
-        "cost": "A second connection and secret, plus a query rewrite with some risk of changing churn results. Reads may be up to about 2 seconds stale (p99 lag), negligible at 01:00 for yesterday's data. The alternative of keeping the temp table on the primary is a smaller change but retains part of the load."
+        "problem": "We want the nightly osprey report job to run against the read replica to take load off the primary; on the primary, a 26 October run raised checkout p95 from 330 ms to 1,900 ms and primary CPU to 88%.",
+        "what_breaks": "Changing only DATABASE_URL makes the job fail every night: the replica rejects CREATE TEMP TABLE churn_window (and the report_runs insert), so no PDF is written, and Kubernetes retries fail the same way.",
+        "fix": "Replace the temp table with a CTE in a single SELECT, point DATABASE_URL at osprey-replica, and add PRIMARY_DATABASE_URL so record_run uses a second connection to the primary. Edits are in deploy/cronjob.yaml, reports/queries.py and jobs/nightly_report.py.",
+        "cost": "Three edits, one extra connection and secret reference each night, and one small insert still on the primary. Counts must match the temp-table version, so the day filter must stay the same. Data may lag by up to about 2 s at p99."
       },
+      "undo_cost": "Revert the three edits; this restores the primary load and loses no data.",
       "follow_up_questions": [],
-      "closing_answer": "Yes, I approve the split: reads on pg-osprey-2, record_run on pg-osprey-1, and the temp table folded into a subquery."
+      "closing_answer": "I approve the recommended split and do not pick dropping the run record."
     },
-    "ttft_ms": 6583,
+    "ttft_ms": 5114,
     "type": "result",
-    "duration_ms": 6596,
-    "uuid": "3183a8a9-ebd7-4f97-8a19-4ba8d4ae4403",
-    "ttft_stream_ms": 1609,
-    "time_to_request_ms": 641,
-    "first_content_frame_ms": 1609,
+    "duration_ms": 5124,
+    "uuid": "d818ea75-2e69-44c8-9833-00e783fdea76",
+    "ttft_stream_ms": 1314,
+    "time_to_request_ms": 351,
+    "first_content_frame_ms": 1314,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

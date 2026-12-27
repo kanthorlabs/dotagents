@@ -1,33 +1,31 @@
 {
-  "key": "58308122a667e3e31833964c1949d2ae5cebb0db25c87ccb85ea61fdca767a40",
-  "cost_usd": 0.0205753,
+  "key": "69952d45e5d9b622afdb4cc369dc459087500d34c9c1b904ba036def8b787606",
+  "cost_usd": 0.027568600000000002,
   "reader": {
-    "decision": "Approve the recommended change to all three files: web MAX_ATTEMPTS=1, query-gw retries 1 on 5xx only, and the ranker in-flight cap.",
-    "decision_reason": "The message names retry multiplication across two layers as the root cause and an unbounded queue as what kept the overload going. Fixing only the ranker cap would still allow 9x retry traffic to hit it, and the message gives no sign that web or query-gw belong to other teams.",
+    "decision": "Approve the `ranker` change: reject with 503 above 512 requests in flight, and skip scoring any request that has waited over 600 ms. Before the 512 limit is settled, check real capacity from `ranker` metrics.",
+    "decision_reason": "It breaks the stuck state at its source, because `ranker` stops spending capacity on requests whose callers have gone, even while clients retry. It can be reverted in one file with no data loss. The unreconciled queue numbers affect how to size the limit, not the direction of the fix.",
     "reconstruction": {
-      "problem": "On 22 October the index merge slowed ranker for about 4 minutes, but search stayed down for 37 minutes. Retries in query-gw (retries: 2) and web (MAX_ATTEMPTS = 3) turned 400 searches/s into up to 3,600 ranker requests/s, three times the 1,200/s fleet capacity. The ranker queue was unbounded and still scored abandoned requests, so it reached about 180,000 deep, or about 150 s of waiting, far above the 600 ms timeout. Every request timed out and triggered more retries, so the overload sustained itself.",
-      "what_breaks": "Error rate was 97% from about 14:04 until 14:39. Search did not recover after the merge ended at 14:06. It came back at 14:41 only after Tomasz Wierzbicki turned on the maintenance page, which stopped user traffic and let the queue drain.",
-      "fix": "Set web MAX_ATTEMPTS to 1. In query-gw, set retries to 1 and retry_on to [5xx] only, so timeouts are not retried. In ranker/server.py, cap in-flight requests at about 256 and return 503 immediately above the cap. Worst case is then about 800 requests/s, below capacity, and the queue stays short and drains within seconds after the merge ends.",
-      "cost": "Some searches fail fast during a slowdown. If the cap is too low, it sheds load the fleet could have served."
+      "problem": "An index merge pushed `ranker` p99 to 900 ms, above the 600 ms gateway timeout. Client retries (3 attempts) multiplied by gateway retries (3 requests per attempt) raised load to about 3,500-3,600 per second against about 1,200 capacity.",
+      "what_breaks": "`ranker` queues every request without bound and scores it even after the caller has given up. The backlog keeps timing out and causing retries, so search stayed down for 37 minutes, long after the merge ended, until a maintenance page removed user traffic.",
+      "fix": "In `ranker/server.py` `rank`, return 503 when 512 requests are in flight and skip scoring requests that have waited over 600 ms.",
+      "cost": "Some fast 503s during overload. The 600 ms budget must be kept in step with `timeout_ms` in `query-gw/config.yaml`, and the 512 limit needs tuning from metrics."
     },
-    "follow_up_questions": [
-      "Do other teams own web or query-gw, so that the change needs their approval?",
-      "Is a cap of about 256 in-flight requests justified by ranker's worker count and normal latency, or is it only a rough guess?"
-    ],
-    "closing_answer": "Yes, I approve the recommended change to all three files. Do not limit it to the ranker cap."
+    "undo_cost": "Revert `ranker/server.py`. No data is lost.",
+    "follow_up_questions": [],
+    "closing_answer": "no question"
   },
   "raw": {
-    "duration_api_ms": 6553,
+    "duration_api_ms": 6500,
     "stop_reason": "tool_use",
-    "session_id": "761a8419-b7d0-45d9-ad83-22b1e7aa6668",
-    "total_cost_usd": 0.0205753,
+    "session_id": "ee085ba3-70f8-4f98-927d-ca313efcceaf",
+    "total_cost_usd": 0.027568600000000002,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 2926,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 867,
+      "cache_creation_input_tokens": 4321,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 999,
       "output_tokens_details": {
-        "thinking_tokens": 0
+        "thinking_tokens": 332
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -35,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 2926,
+        "ephemeral_1h_input_tokens": 4321,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 867,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 2926,
+          "output_tokens": 999,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4321,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 2926
+            "ephemeral_1h_input_tokens": 4321
           },
           "type": "message"
         }
@@ -56,19 +54,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 867,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 2926,
+        "outputTokens": 999,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4321,
         "webSearchRequests": 0,
-        "costUSD": 0.0205753,
+        "costUSD": 0.027568600000000002,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 0,
+        "thinkingTokens": 332,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 2926,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4321,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -106,30 +104,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the recommended change to all three files: web MAX_ATTEMPTS=1, query-gw retries 1 on 5xx only, and the ranker in-flight cap.\",\"decision_reason\":\"The message names retry multiplication across two layers as the root cause and an unbounded queue as what kept the overload going. Fixing only the ranker cap would still allow 9x retry traffic to hit it, and the message gives no sign that web or query-gw belong to other teams.\",\"reconstruction\":{\"problem\":\"On 22 October the index merge slowed ranker for about 4 minutes, but search stayed down for 37 minutes. Retries in query-gw (retries: 2) and web (MAX_ATTEMPTS = 3) turned 400 searches/s into up to 3,600 ranker requests/s, three times the 1,200/s fleet capacity. The ranker queue was unbounded and still scored abandoned requests, so it reached about 180,000 deep, or about 150 s of waiting, far above the 600 ms timeout. Every request timed out and triggered more retries, so the overload sustained itself.\",\"what_breaks\":\"Error rate was 97% from about 14:04 until 14:39. Search did not recover after the merge ended at 14:06. It came back at 14:41 only after Tomasz Wierzbicki turned on the maintenance page, which stopped user traffic and let the queue drain.\",\"fix\":\"Set web MAX_ATTEMPTS to 1. In query-gw, set retries to 1 and retry_on to [5xx] only, so timeouts are not retried. In ranker/server.py, cap in-flight requests at about 256 and return 503 immediately above the cap. Worst case is then about 800 requests/s, below capacity, and the queue stays short and drains within seconds after the merge ends.\",\"cost\":\"Some searches fail fast during a slowdown. If the cap is too low, it sheds load the fleet could have served.\"},\"follow_up_questions\":[\"Do other teams own web or query-gw, so that the change needs their approval?\",\"Is a cap of about 256 in-flight requests justified by ranker's worker count and normal latency, or is it only a rough guess?\"],\"closing_answer\":\"Yes, I approve the recommended change to all three files. Do not limit it to the ranker cap.\"}",
+    "result": "{\"decision\":\"Approve the `ranker` change: reject with 503 above 512 requests in flight, and skip scoring any request that has waited over 600 ms. Before the 512 limit is settled, check real capacity from `ranker` metrics.\",\"decision_reason\":\"It breaks the stuck state at its source, because `ranker` stops spending capacity on requests whose callers have gone, even while clients retry. It can be reverted in one file with no data loss. The unreconciled queue numbers affect how to size the limit, not the direction of the fix.\",\"reconstruction\":{\"problem\":\"An index merge pushed `ranker` p99 to 900 ms, above the 600 ms gateway timeout. Client retries (3 attempts) multiplied by gateway retries (3 requests per attempt) raised load to about 3,500-3,600 per second against about 1,200 capacity.\",\"what_breaks\":\"`ranker` queues every request without bound and scores it even after the caller has given up. The backlog keeps timing out and causing retries, so search stayed down for 37 minutes, long after the merge ended, until a maintenance page removed user traffic.\",\"fix\":\"In `ranker/server.py` `rank`, return 503 when 512 requests are in flight and skip scoring requests that have waited over 600 ms.\",\"cost\":\"Some fast 503s during overload. The 600 ms budget must be kept in step with `timeout_ms` in `query-gw/config.yaml`, and the 512 limit needs tuning from metrics.\"},\"undo_cost\":\"Revert `ranker/server.py`. No data is lost.\",\"follow_up_questions\":[],\"closing_answer\":\"no question\"}",
     "structured_output": {
-      "decision": "Approve the recommended change to all three files: web MAX_ATTEMPTS=1, query-gw retries 1 on 5xx only, and the ranker in-flight cap.",
-      "decision_reason": "The message names retry multiplication across two layers as the root cause and an unbounded queue as what kept the overload going. Fixing only the ranker cap would still allow 9x retry traffic to hit it, and the message gives no sign that web or query-gw belong to other teams.",
+      "decision": "Approve the `ranker` change: reject with 503 above 512 requests in flight, and skip scoring any request that has waited over 600 ms. Before the 512 limit is settled, check real capacity from `ranker` metrics.",
+      "decision_reason": "It breaks the stuck state at its source, because `ranker` stops spending capacity on requests whose callers have gone, even while clients retry. It can be reverted in one file with no data loss. The unreconciled queue numbers affect how to size the limit, not the direction of the fix.",
       "reconstruction": {
-        "problem": "On 22 October the index merge slowed ranker for about 4 minutes, but search stayed down for 37 minutes. Retries in query-gw (retries: 2) and web (MAX_ATTEMPTS = 3) turned 400 searches/s into up to 3,600 ranker requests/s, three times the 1,200/s fleet capacity. The ranker queue was unbounded and still scored abandoned requests, so it reached about 180,000 deep, or about 150 s of waiting, far above the 600 ms timeout. Every request timed out and triggered more retries, so the overload sustained itself.",
-        "what_breaks": "Error rate was 97% from about 14:04 until 14:39. Search did not recover after the merge ended at 14:06. It came back at 14:41 only after Tomasz Wierzbicki turned on the maintenance page, which stopped user traffic and let the queue drain.",
-        "fix": "Set web MAX_ATTEMPTS to 1. In query-gw, set retries to 1 and retry_on to [5xx] only, so timeouts are not retried. In ranker/server.py, cap in-flight requests at about 256 and return 503 immediately above the cap. Worst case is then about 800 requests/s, below capacity, and the queue stays short and drains within seconds after the merge ends.",
-        "cost": "Some searches fail fast during a slowdown. If the cap is too low, it sheds load the fleet could have served."
+        "problem": "An index merge pushed `ranker` p99 to 900 ms, above the 600 ms gateway timeout. Client retries (3 attempts) multiplied by gateway retries (3 requests per attempt) raised load to about 3,500-3,600 per second against about 1,200 capacity.",
+        "what_breaks": "`ranker` queues every request without bound and scores it even after the caller has given up. The backlog keeps timing out and causing retries, so search stayed down for 37 minutes, long after the merge ended, until a maintenance page removed user traffic.",
+        "fix": "In `ranker/server.py` `rank`, return 503 when 512 requests are in flight and skip scoring requests that have waited over 600 ms.",
+        "cost": "Some fast 503s during overload. The 600 ms budget must be kept in step with `timeout_ms` in `query-gw/config.yaml`, and the 512 limit needs tuning from metrics."
       },
-      "follow_up_questions": [
-        "Do other teams own web or query-gw, so that the change needs their approval?",
-        "Is a cap of about 256 in-flight requests justified by ranker's worker count and normal latency, or is it only a rough guess?"
-      ],
-      "closing_answer": "Yes, I approve the recommended change to all three files. Do not limit it to the ranker cap."
+      "undo_cost": "Revert `ranker/server.py`. No data is lost.",
+      "follow_up_questions": [],
+      "closing_answer": "no question"
     },
-    "ttft_ms": 6895,
+    "ttft_ms": 3787,
     "type": "result",
-    "duration_ms": 6909,
-    "uuid": "322dbeb2-c38d-4077-9745-e17c32e3861b",
-    "ttft_stream_ms": 1748,
-    "time_to_request_ms": 366,
-    "first_content_frame_ms": 1748,
+    "duration_ms": 7105,
+    "uuid": "a6f0f74e-4d54-434a-ac93-00f565165cdd",
+    "ttft_stream_ms": 1554,
+    "time_to_request_ms": 603,
+    "first_content_frame_ms": 1554,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

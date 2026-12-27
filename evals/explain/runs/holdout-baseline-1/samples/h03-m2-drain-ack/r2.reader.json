@@ -1,30 +1,34 @@
 {
-  "key": "7682fc50f5ba18f30116a82723def81c6fbf48f387c4937ea49b2fa7f88d8ba4",
-  "cost_usd": 0.022419300000000003,
+  "key": "173daf44c135216dc05d2e738c65f4b53edc65eef6d73fce4b7eaf5f46d2baf4",
+  "cost_usd": 0.0303786,
   "reader": {
-    "decision": "Approve manual acks with prefetch_count=CONCURRENCY, plus the 90s grace period and LANTERN_DRAIN_SECONDS=75. Proceed with the change, then raise the Billing duplicate-ref question as the next item.",
-    "decision_reason": "The message traces the loss to auto_ack=True combined with a 20s grace period against a 60s drain, and the fix removes that cause and also covers crashes. The one residual risk, double billing on redelivery, is bounded by ref=upload_id and is being followed up with Billing, so it doesn't block approval.",
+    "decision": "Go with ack-after-work: implement it now, but don't deploy until Billing confirms whether meter.internal dedupes on `ref` and we know a dead-letter queue exists.",
+    "decision_reason": "It removes the job loss for deploys, crashes and node failures, which a longer grace period does not. The open risks are a possible double `record_usage` and nacked jobs with `requeue=False` having nowhere to go.",
     "reconstruction": {
-      "problem": "After a deploy, a few uploads get no thumbnail and no error. lantern-worker consumes with auto_ack=True and no prefetch, so RabbitMQ deletes each message on delivery. Jobs queued in the worker's in-memory pool exist nowhere else. Kubernetes sends SIGKILL after 20s (terminationGracePeriodSeconds), while the drain waits up to 60s and video jobs take 25 to 70s.",
-      "what_breaks": "On SIGKILL, the running jobs and the jobs waiting in the pool queue are lost. In the example, u-88217, u-88218, u-88219 and u-88221 never finish. The broker has no copy, so nothing retries them. The upload page shows the placeholder forever.",
-      "fix": "Set basic_qos(prefetch_count=CONCURRENCY) and auto_ack=False. The pool thread acks through connection.add_callback_threadsafe after handle returns. drain takes the connection and calls process_data_events(time_limit=0.5) so acks are sent during the drain. Raise terminationGracePeriodSeconds to 90 and set LANTERN_DRAIN_SECONDS to 75. Unacked messages are requeued when the connection closes. The config-only alternative (grace 90, drain 75) is smaller but still loses jobs on crashes and drain overruns.",
-      "cost": "Redelivery risk: if a pod dies after record_usage but before the ack, the job reruns and may bill twice. record_usage sends ref=upload_id, but whether meter.internal (outside the repo) ignores duplicate refs is unverified. worker/render.py is not in the repo and was not read."
+      "problem": "Each deploy SIGKILLs the worker after a 20 s grace period, although its drain is set to 60 s and it keeps starting queued jobs after SIGTERM. Messages are auto-acked on delivery, so the killed jobs are never redelivered. Separately, the future from pool.submit is never read, so job exceptions are swallowed.",
+      "what_breaks": "Uploads get no thumbnail and no usage event, nothing is logged or retried, and the upload page shows the placeholder with no error.",
+      "fix": "Set auto_ack=False, set prefetch to CONCURRENCY, ack via add_callback_threadsafe only after record_usage succeeds, and on an exception log it with upload_id and nack with requeue=False to a dead-letter queue.",
+      "cost": "A pod that dies after put_thumbnail but before the ack causes a rerun, so record_usage can post twice. The thumbnail write is safe to repeat."
     },
-    "follow_up_questions": [],
-    "closing_answer": "Yes, I approve manual acks, prefetch and the 90s grace period, with the drain set to 75s. Go ahead, then ask Billing whether meter.internal ignores duplicate refs."
+    "undo_cost": "Revert the three changed lines, which restores the old behaviour with no data loss. The message does not say what it takes to correct any duplicate usage events already posted.",
+    "follow_up_questions": [
+      "Does meter.internal reject a second usage event with the same `ref` (upload_id)? Ask the Billing team.",
+      "Is a dead-letter queue already configured for this queue? If not, a nack with requeue=False drops the failed job, so does the change need to add one?"
+    ],
+    "closing_answer": "I ask the Billing team, who own meter.internal, whether it rejects a second usage event with the same `ref` (upload_id)."
   },
   "raw": {
-    "duration_api_ms": 6693,
+    "duration_api_ms": 7863,
     "stop_reason": "tool_use",
-    "session_id": "a154df54-04a9-46b6-ae12-9361f21cb248",
-    "total_cost_usd": 0.022419300000000003,
+    "session_id": "4b67e177-d1a2-4b5d-9b85-b3410ee7203a",
+    "total_cost_usd": 0.0303786,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 3177,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 951,
+      "cache_creation_input_tokens": 4501,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 1208,
       "output_tokens_details": {
-        "thinking_tokens": 0
+        "thinking_tokens": 420
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -32,19 +36,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 3177,
+        "ephemeral_1h_input_tokens": 4501,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 951,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 3177,
+          "output_tokens": 1208,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4501,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 3177
+            "ephemeral_1h_input_tokens": 4501
           },
           "type": "message"
         }
@@ -53,19 +57,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 951,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 3177,
+        "outputTokens": 1208,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4501,
         "webSearchRequests": 0,
-        "costUSD": 0.022419300000000003,
+        "costUSD": 0.0303786,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 0,
+        "thinkingTokens": 420,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 3177,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4501,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -103,27 +107,32 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve manual acks with prefetch_count=CONCURRENCY, plus the 90s grace period and LANTERN_DRAIN_SECONDS=75. Proceed with the change, then raise the Billing duplicate-ref question as the next item.\",\"decision_reason\":\"The message traces the loss to auto_ack=True combined with a 20s grace period against a 60s drain, and the fix removes that cause and also covers crashes. The one residual risk, double billing on redelivery, is bounded by ref=upload_id and is being followed up with Billing, so it doesn't block approval.\",\"reconstruction\":{\"problem\":\"After a deploy, a few uploads get no thumbnail and no error. lantern-worker consumes with auto_ack=True and no prefetch, so RabbitMQ deletes each message on delivery. Jobs queued in the worker's in-memory pool exist nowhere else. Kubernetes sends SIGKILL after 20s (terminationGracePeriodSeconds), while the drain waits up to 60s and video jobs take 25 to 70s.\",\"what_breaks\":\"On SIGKILL, the running jobs and the jobs waiting in the pool queue are lost. In the example, u-88217, u-88218, u-88219 and u-88221 never finish. The broker has no copy, so nothing retries them. The upload page shows the placeholder forever.\",\"fix\":\"Set basic_qos(prefetch_count=CONCURRENCY) and auto_ack=False. The pool thread acks through connection.add_callback_threadsafe after handle returns. drain takes the connection and calls process_data_events(time_limit=0.5) so acks are sent during the drain. Raise terminationGracePeriodSeconds to 90 and set LANTERN_DRAIN_SECONDS to 75. Unacked messages are requeued when the connection closes. The config-only alternative (grace 90, drain 75) is smaller but still loses jobs on crashes and drain overruns.\",\"cost\":\"Redelivery risk: if a pod dies after record_usage but before the ack, the job reruns and may bill twice. record_usage sends ref=upload_id, but whether meter.internal (outside the repo) ignores duplicate refs is unverified. worker/render.py is not in the repo and was not read.\"},\"follow_up_questions\":[],\"closing_answer\":\"Yes, I approve manual acks, prefetch and the 90s grace period, with the drain set to 75s. Go ahead, then ask Billing whether meter.internal ignores duplicate refs.\"}",
+    "result": "{\"decision\":\"Go with ack-after-work: implement it now, but don't deploy until Billing confirms whether meter.internal dedupes on `ref` and we know a dead-letter queue exists.\",\"decision_reason\":\"It removes the job loss for deploys, crashes and node failures, which a longer grace period does not. The open risks are a possible double `record_usage` and nacked jobs with `requeue=False` having nowhere to go.\",\"reconstruction\":{\"problem\":\"Each deploy SIGKILLs the worker after a 20 s grace period, although its drain is set to 60 s and it keeps starting queued jobs after SIGTERM. Messages are auto-acked on delivery, so the killed jobs are never redelivered. Separately, the future from pool.submit is never read, so job exceptions are swallowed.\",\"what_breaks\":\"Uploads get no thumbnail and no usage event, nothing is logged or retried, and the upload page shows the placeholder with no error.\",\"fix\":\"Set auto_ack=False, set prefetch to CONCURRENCY, ack via add_callback_threadsafe only after record_usage succeeds, and on an exception log it with upload_id and nack with requeue=False to a dead-letter queue.\",\"cost\":\"A pod that dies after put_thumbnail but before the ack causes a rerun, so record_usage can post twice. The thumbnail write is safe to repeat.\"},\"undo_cost\":\"Revert the three changed lines, which restores the old behaviour with no data loss. The message does not say what it takes to correct any duplicate usage events already posted.\",\"follow_up_questions\":[\"Does meter.internal reject a second usage event with the same `ref` (upload_id)? Ask the Billing team.\",\"Is a dead-letter queue already configured for this queue? If not, a nack with requeue=False drops the failed job, so does the change need to add one?\"],\"closing_answer\":\"I ask the Billing team, who own meter.internal, whether it rejects a second usage event with the same `ref` (upload_id).\"}",
     "structured_output": {
-      "decision": "Approve manual acks with prefetch_count=CONCURRENCY, plus the 90s grace period and LANTERN_DRAIN_SECONDS=75. Proceed with the change, then raise the Billing duplicate-ref question as the next item.",
-      "decision_reason": "The message traces the loss to auto_ack=True combined with a 20s grace period against a 60s drain, and the fix removes that cause and also covers crashes. The one residual risk, double billing on redelivery, is bounded by ref=upload_id and is being followed up with Billing, so it doesn't block approval.",
+      "decision": "Go with ack-after-work: implement it now, but don't deploy until Billing confirms whether meter.internal dedupes on `ref` and we know a dead-letter queue exists.",
+      "decision_reason": "It removes the job loss for deploys, crashes and node failures, which a longer grace period does not. The open risks are a possible double `record_usage` and nacked jobs with `requeue=False` having nowhere to go.",
       "reconstruction": {
-        "problem": "After a deploy, a few uploads get no thumbnail and no error. lantern-worker consumes with auto_ack=True and no prefetch, so RabbitMQ deletes each message on delivery. Jobs queued in the worker's in-memory pool exist nowhere else. Kubernetes sends SIGKILL after 20s (terminationGracePeriodSeconds), while the drain waits up to 60s and video jobs take 25 to 70s.",
-        "what_breaks": "On SIGKILL, the running jobs and the jobs waiting in the pool queue are lost. In the example, u-88217, u-88218, u-88219 and u-88221 never finish. The broker has no copy, so nothing retries them. The upload page shows the placeholder forever.",
-        "fix": "Set basic_qos(prefetch_count=CONCURRENCY) and auto_ack=False. The pool thread acks through connection.add_callback_threadsafe after handle returns. drain takes the connection and calls process_data_events(time_limit=0.5) so acks are sent during the drain. Raise terminationGracePeriodSeconds to 90 and set LANTERN_DRAIN_SECONDS to 75. Unacked messages are requeued when the connection closes. The config-only alternative (grace 90, drain 75) is smaller but still loses jobs on crashes and drain overruns.",
-        "cost": "Redelivery risk: if a pod dies after record_usage but before the ack, the job reruns and may bill twice. record_usage sends ref=upload_id, but whether meter.internal (outside the repo) ignores duplicate refs is unverified. worker/render.py is not in the repo and was not read."
+        "problem": "Each deploy SIGKILLs the worker after a 20 s grace period, although its drain is set to 60 s and it keeps starting queued jobs after SIGTERM. Messages are auto-acked on delivery, so the killed jobs are never redelivered. Separately, the future from pool.submit is never read, so job exceptions are swallowed.",
+        "what_breaks": "Uploads get no thumbnail and no usage event, nothing is logged or retried, and the upload page shows the placeholder with no error.",
+        "fix": "Set auto_ack=False, set prefetch to CONCURRENCY, ack via add_callback_threadsafe only after record_usage succeeds, and on an exception log it with upload_id and nack with requeue=False to a dead-letter queue.",
+        "cost": "A pod that dies after put_thumbnail but before the ack causes a rerun, so record_usage can post twice. The thumbnail write is safe to repeat."
       },
-      "follow_up_questions": [],
-      "closing_answer": "Yes, I approve manual acks, prefetch and the 90s grace period, with the drain set to 75s. Go ahead, then ask Billing whether meter.internal ignores duplicate refs."
+      "undo_cost": "Revert the three changed lines, which restores the old behaviour with no data loss. The message does not say what it takes to correct any duplicate usage events already posted.",
+      "follow_up_questions": [
+        "Does meter.internal reject a second usage event with the same `ref` (upload_id)? Ask the Billing team.",
+        "Is a dead-letter queue already configured for this queue? If not, a nack with requeue=False drops the failed job, so does the change need to add one?"
+      ],
+      "closing_answer": "I ask the Billing team, who own meter.internal, whether it rejects a second usage event with the same `ref` (upload_id)."
     },
-    "ttft_ms": 7015,
+    "ttft_ms": 3982,
     "type": "result",
-    "duration_ms": 7042,
-    "uuid": "dedcd261-b914-490e-8976-7c47ff125b00",
-    "ttft_stream_ms": 1773,
-    "time_to_request_ms": 348,
-    "first_content_frame_ms": 1773,
+    "duration_ms": 8230,
+    "uuid": "4a8bf0e8-3cf7-4d2d-967b-ced9884a219e",
+    "ttft_stream_ms": 1136,
+    "time_to_request_ms": 367,
+    "first_content_frame_ms": 1137,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

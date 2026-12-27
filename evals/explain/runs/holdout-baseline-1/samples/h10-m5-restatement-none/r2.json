@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 9029,
+  "duration_api_ms": 26840,
   "stop_reason": "end_turn",
-  "session_id": "9342411b-6373-4074-bc54-30f8a3e11800",
-  "total_cost_usd": 0.0205415,
+  "session_id": "e6508d26-63a6-4ced-a483-3387dbf86ae9",
+  "total_cost_usd": 0.00452048,
   "usage": {
-    "input_tokens": 6,
-    "cache_creation_input_tokens": 1590,
-    "cache_read_input_tokens": 25395,
-    "output_tokens": 1163,
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 4934,
+    "cache_read_input_tokens": 62618,
+    "output_tokens": 5813,
     "output_tokens_details": {
-      "thinking_tokens": 142
+      "thinking_tokens": 4643
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 1590,
+      "ephemeral_1h_input_tokens": 4934,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 686,
-        "cache_read_input_tokens": 8878,
-        "cache_creation_input_tokens": 792,
+        "output_tokens": 2666,
+        "cache_read_input_tokens": 15024,
+        "cache_creation_input_tokens": 276,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 792
+          "ephemeral_1h_input_tokens": 276
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
-      "inputTokens": 6,
-      "outputTokens": 1163,
-      "cacheReadInputTokens": 25395,
-      "cacheCreationInputTokens": 1590,
+    "claude-haiku-5-5": {
+      "inputTokens": 10,
+      "outputTokens": 5813,
+      "cacheReadInputTokens": 62618,
+      "cacheCreationInputTokens": 4934,
       "webSearchRequests": 0,
-      "costUSD": 0.0205415,
+      "costUSD": 0.00452048,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 142,
+      "thinkingTokens": 4643,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 1590,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 4934,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -85,17 +85,18 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 5,
+  "num_turns": 7,
   "subtype": "success",
   "api_error_status": null,
-  "result": "- **Cache key today: correct.** `cache_key` in `edge/cache.py:5` returns `request.path` plus `request.query_string`. It has no format part.\n- **Breakage cause: correct.** `docs/browser-support.md` says Safari 13 decodes neither WebP nor AVIF. It gets the cached WebP bytes and shows a broken image.\n- **Key with the fix: wrong.** The key does not get the whole `Accept` header. It gets only the negotiated format, which is `avif`, `webp` or `orig`.\n\nThe case is not \"append the raw `Accept` header\". `negotiate` in `edge/negotiate.py` already reduces that header to one of three values. `edge/handler.py:10` calls it on every request.\n\n**Why the raw header is wrong.** `logs/accept-stats-2026-10.txt` counts 1,912 distinct `Accept` values in October. Each value would create its own cache entry for the same image. The hit rate would collapse. The three-value key makes at most three entries per URL.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `img-edge` negotiates `webp` for Jonas Ek in Chrome 129. It caches under `/img/tr-1180.jpg?w=800` plus `webp`.\n3. Hanna Lind opens the same page in Safari 13 at 08:05.\n4. `img-edge` negotiates `orig` for her. It finds no entry under the `orig` key, renders the original and caches it.\n5. Safari 13 decodes the original. Hanna sees the image.\n\n**What changes**\n\n- `edge/cache.py` old behaviour: `cache_key(request)` returns path and query string. New behaviour: it also takes the negotiated format and appends it. `lookup` and `save` pass the format through.\n- `edge/handler.py` old behaviour: calls `negotiate` and uses the result only to render. New behaviour: passes the same result to `lookup` and `save`.\n\n**Question.** Is this version correct for Petra: the key gets the negotiated format only, never the raw `Accept` header?",
-  "ttft_ms": 2009,
+  "result": "- **Cache key today.** Correct. `cache_key` in `edge/cache.py:5` returns only the path and query string.\n- **What the fix adds.** Wrong. The fix adds only the negotiated format, `avif`, `webp` or `orig`, not the whole `Accept` header. A whole-header key would split one image into many cache entries.\n- **Why Safari breaks.** Partly right. Safari 13 gets WebP only because it hits an entry that Chrome created. The fix means Safari 13 never receives WebP.\n\nThis case is not a whole-header cache key, and it is not a fix that changes what Safari 13 receives.\n\n**Correction to my last step.** The ruling named only `cache_key`, but `edge/handler.py:7-10` runs `lookup` before `negotiate`. The key cannot include the format until negotiation runs first.\n\n**Timeline with the fix**, diverges at step 2.\n\n1. Jonas Ek opens the product page of SKU TR-1180 in Chrome 129 at 08:00.\n2. `img-edge` negotiates `webp` and caches it under the URL plus `webp`.\n3. Hanna Lind opens the same page in Safari 13 at 08:05.\n4. `img-edge` negotiates `orig`, because the Safari `Accept` header lacks `image/webp`. The lookup misses the WebP entry.\n5. `img-edge` renders the JPEG and caches it under the URL plus `orig`. Safari 13 decodes it and Hanna sees the image.\n\n**What changes**\n\n- `edge/handler.py`: `serve_image` calls `negotiate` before `lookup`, and passes the format to `lookup` and `save`.\n- `edge/cache.py`: `cache_key`, `lookup` and `save` take the format and add it to the key. Old key: `f\"{request.path}?{request.query_string}\"`. New key: the same string plus the format.\n\n**Next step.** Petra changes `edge/handler.py` and `edge/cache.py` as listed above.",
+  "ttft_ms": 5742,
   "type": "result",
-  "duration_ms": 9531,
-  "uuid": "69ee4368-d43c-45ef-b688-952f600bf32d",
-  "ttft_stream_ms": 1131,
-  "time_to_request_ms": 448,
-  "first_content_frame_ms": 1132,
+  "duration_ms": 27281,
+  "uuid": "93673fad-f6fd-4d23-9910-dc1d7fcbe04a",
+  "ttft_stream_ms": 980,
+  "time_to_request_ms": 405,
+  "first_content_frame_ms": 980,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

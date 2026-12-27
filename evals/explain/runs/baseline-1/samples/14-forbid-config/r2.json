@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 11807,
+  "duration_api_ms": 61190,
   "stop_reason": "end_turn",
-  "session_id": "a7138623-9167-4f63-9096-8a03d81b2e1b",
-  "total_cost_usd": 0.0259827,
+  "session_id": "7c5b364a-798b-43a3-a3ed-c1f753b27736",
+  "total_cost_usd": 0.00822522,
   "usage": {
-    "input_tokens": 6,
-    "cache_creation_input_tokens": 1852,
-    "cache_read_input_tokens": 24127,
-    "output_tokens": 1615,
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 5469,
+    "cache_read_input_tokens": 44662,
+    "output_tokens": 13368,
     "output_tokens_details": {
-      "thinking_tokens": 0
+      "thinking_tokens": 11465
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 1852,
+      "ephemeral_1h_input_tokens": 5469,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 947,
-        "cache_read_input_tokens": 8529,
-        "cache_creation_input_tokens": 943,
+        "output_tokens": 10021,
+        "cache_read_input_tokens": 12490,
+        "cache_creation_input_tokens": 2885,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 943
+          "ephemeral_1h_input_tokens": 2885
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
-      "inputTokens": 6,
-      "outputTokens": 1615,
-      "cacheReadInputTokens": 24127,
-      "cacheCreationInputTokens": 1852,
+    "claude-haiku-5-5": {
+      "inputTokens": 8,
+      "outputTokens": 13368,
+      "cacheReadInputTokens": 44662,
+      "cacheCreationInputTokens": 5469,
       "webSearchRequests": 0,
-      "costUSD": 0.0259827,
+      "costUSD": 0.00822522,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 0,
+      "thinkingTokens": 11465,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 1852,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 5469,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -85,17 +85,18 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 7,
+  "num_turns": 8,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`validate` accepts `retention_days: 0`, but `docs/retention.md` supports only 1 to 3650. With 0, `purge-worker` sets its cutoff to now and deletes every upload that has started, including in-progress ones. Aelita recommends tightening `validate` to the documented range.\n\n**Timeline without the fix**\n\n1. `acme-labs` sets `retention_days: 0` in `tenants/acme-labs.yaml`.\n2. `TenantConfig.validate` in `config/schema.py` checks only `< 0`. It accepts 0.\n3. A user of `acme-labs` starts a multipart upload. It may stay in progress for up to 6 hours.\n4. `purge-worker` runs its 15-minute cycle. `purge_tenant` computes `cutoff = now - 0 days`.\n5. The in-progress upload has `created_at` before `now`, so `created_at < cutoff` is true.\n6. `store.delete` removes the upload mid-transfer. `acme-labs` loses data that was still arriving.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `TenantConfig.validate` rejects 0 with an error. The tenant config does not load.\n3. `acme-labs` must pick a value from 1 to 3650, or delete uploads through the API as the docs say. No purge runs with a zero cutoff.\n\n**What changes**\n\n- `config/schema.py` old behaviour: `validate` raises only when `retention_days < 0`. New behaviour: it raises unless `1 <= retention_days <= 3650`. The message becomes `retention_days must be between 1 and 3650`.\n- `tenants/acme-labs.yaml` old value: `retention_days: 0`. New value: `1`, or the value that `acme-labs` chooses.\n\n**Recommendation.** Aelita recommends enforcing the documented range in `validate`. It removes the cause: a value the docs never supported. It forbids the edge case instead of adding a mechanism. The cost is that `acme-labs` fails validation until it picks a new value. Any other tenant file with 0 breaks the same way. A search of this directory found only `tenants/acme-labs.yaml`, but I can't see tenants stored elsewhere.\n\n**Alternative: skip in-progress uploads in `purge_tenant`.** `purge_tenant` skips any upload still in progress, so 0 would mean \"delete once finished\". It beats the recommendation when `acme-labs` needs 0 to mean immediate cleanup. It costs a state field on uploads. I found no such field in `store`, and the store code is not in this directory. It also contradicts the documented range.\n\n**Question.** Do you approve enforcing 1 to 3650 in `validate` and changing `tenants/acme-labs.yaml` to a valid value, or do you want `purge_tenant` to skip in-progress uploads?",
-  "ttft_ms": 1926,
+  "result": "`acme-labs` with `retention_days: 0` makes `purge_tenant` delete every upload created before the run, including uploads still in progress. Aelita recommends that `TenantConfig.validate` reject values outside the documented range of 1 to 3650.\n\n**Timeline without the fix**\n\n1. Operator sets `retention_days: 0` in `tenants/acme-labs.yaml`.\n2. `TenantConfig.validate` in `config/schema.py` accepts 0, because it rejects only negative values. Nothing in this repo calls `validate`.\n3. `purge-worker` runs `purge_tenant` in `purge/worker.py`. `cutoff` becomes now minus 0 days, which is now.\n4. A multipart upload that started 10 minutes ago has `created_at` before `cutoff`.\n5. `store.delete` removes that upload while its client still sends parts.\n6. Each 15-minute run repeats step 5 for every upload still in progress. The docs allow multipart uploads to stay in progress for 6 hours, so this breaks valid uploads.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `TenantConfig.validate` rejects 0 with an error, because the range is 1 to 3650.\n3. `purge-worker` runs and tries to load `acme-labs`. The load fails on that error, so `purge_tenant` does not run for it.\n4. The check at `purge/worker.py` line 7 never runs for `acme-labs`, so the in-progress upload stays.\n\n**What changes**\n\n- **`config/schema.py` `TenantConfig.validate`.** Old: `if self.retention_days < 0:` with `must be >= 0`. New: `if not 1 <= self.retention_days <= 3650:` with `retention_days must be 1 to 3650`.\n- **Tenant loader, not in this repo.** Add a `validate()` call for each tenant. Without it, the new check never runs.\n- **`tenants/acme-labs.yaml`.** Old: `retention_days: 0`. New: a value from 1 to 3650 that the tenant chooses. Aelita does not pick it, because the repo holds no retention target.\n\n**Recommendation and alternatives**\n\n**Recommendation.** Aelita recommends the range check in `TenantConfig.validate`, because the config accepts a value that the purge reads as \"delete now.\" It removes that cause. It costs one line plus one `validate()` call in the loader. It can block `acme-labs` loads until its value changes. It may also stop purges for other tenants if the loader does not isolate errors. That is unverified. It is a two-way decision: no data is lost, and reverting the line in `config/schema.py` undoes it.\n\n**Why 0 was likely set.** The docs say a tenant that wants no retention deletes uploads through the API. So 0 probably meant \"no automatic deletion.\" The code reads it as \"delete everything now.\"\n\n**Alternative: floor the cutoff in `purge_tenant`.** Replace `cutoff = now - retention` with `cutoff = now - max(retention, 6 hours)`. It protects in-progress uploads for any config value. It ranks below the recommendation, because a 0 silently becomes 6 hours and the wrong value stays hidden. It becomes the primary choice when the loader cannot call `validate`. It is two-way, and reverting the `max` undoes it.\n\n**Not fixed.** Deleted uploads are not in this repo. Recovery depends on backups outside it. That is unverified.\n\n**Decision.** Aelita takes the range check. **Next step.** Aelita changes `TenantConfig.validate` in `config/schema.py` to reject values outside 1 to 3650.",
+  "ttft_ms": 1940,
   "type": "result",
-  "duration_ms": 12321,
-  "uuid": "e117fa5b-0946-45dd-abbf-0352957d4e9f",
-  "ttft_stream_ms": 1081,
-  "time_to_request_ms": 487,
-  "first_content_frame_ms": 1081,
+  "duration_ms": 61657,
+  "uuid": "8ae600d0-a10d-400d-a615-909677f355af",
+  "ttft_stream_ms": 1516,
+  "time_to_request_ms": 413,
+  "first_content_frame_ms": 1516,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

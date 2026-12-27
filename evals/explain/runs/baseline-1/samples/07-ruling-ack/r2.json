@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 31860,
+  "duration_api_ms": 59347,
   "stop_reason": "end_turn",
-  "session_id": "971225dd-5d1c-48b9-bba9-739d88156a3f",
-  "total_cost_usd": 0.051260799999999995,
+  "session_id": "4206f10d-5a41-4c1e-9ec7-b20573b1d8b7",
+  "total_cost_usd": 0.00757791,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 1717,
-    "cache_read_input_tokens": 24808,
-    "output_tokens": 4190,
+    "cache_creation_input_tokens": 2770,
+    "cache_read_input_tokens": 33181,
+    "output_tokens": 13383,
     "output_tokens_details": {
-      "thinking_tokens": 2618
+      "thinking_tokens": 11706
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 1717,
+      "ephemeral_1h_input_tokens": 2770,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 3649,
-        "cache_read_input_tokens": 8523,
-        "cache_creation_input_tokens": 1157,
+        "output_tokens": 12430,
+        "cache_read_input_tokens": 11801,
+        "cache_creation_input_tokens": 1218,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1157
+          "ephemeral_1h_input_tokens": 1218
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
+    "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 4190,
-      "cacheReadInputTokens": 24808,
-      "cacheCreationInputTokens": 1717,
+      "outputTokens": 13383,
+      "cacheReadInputTokens": 33181,
+      "cacheCreationInputTokens": 2770,
       "webSearchRequests": 0,
-      "costUSD": 0.051260799999999995,
+      "costUSD": 0.00757791,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 2618,
+      "thinkingTokens": 11706,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 1717,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 2770,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -88,14 +88,15 @@
   "num_turns": 6,
   "subtype": "success",
   "api_error_status": null,
-  "result": "**Ruling recorded.** No decision register or handoff file exists in this project, so I quote it here: \"`invoice-mailer` sends from `invoices@mail.larkspur.io`, whose SPF record lists `smtp-mx-2`.\" I have not yet edited `FROM_ADDRESS` in `mailer/config.py`. The cutover date for `smtp-old-1` follows after this item.\n\n**Next open item: the retry limit.** `handle_bounce` retries a bounced mail 12 times, but `smtp-mx-2` blocks the sender after 5 bounces to one recipient in one hour. Aelita recommends lowering `BOUNCE_RETRY_LIMIT` to 3.\n\n**Timeline without the fix**\n\n1. `invoice-mailer` sends INV-2207 to Oskar Brandt through `smtp-mx-2`. His mailbox no longer exists, so the mail bounces once.\n2. `handle_bounce` sees attempt 0, below `BOUNCE_RETRY_LIMIT` of 12. It waits 60 seconds and resends. The second bounce arrives.\n3. The same cycle repeats every 60 seconds. The sixth bounce arrives about 5 minutes after the first.\n4. `smtp-mx-2` sees more than 5 bounces for one recipient within one hour. It blocks the sender for 24 hours.\n5. `handle_bounce` keeps retrying until attempt 12. `smtp-mx-2` refuses every retry.\n6. Every other invoice from `invoices@mail.larkspur.io` waits 24 hours. One dead mailbox delays all customers.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `handle_bounce` sees attempt 0, below the new limit of 3. It waits 60 seconds and resends. The second bounce arrives.\n3. The cycle repeats twice more. The fourth bounce arrives.\n4. `handle_bounce` sees attempt 3 and calls `message.mark_failed()`. Four bounces stay below the threshold of more than 5. Other invoices keep flowing.\n\n**What changes**\n\n- `mailer/config.py`: `BOUNCE_RETRY_LIMIT` changes from `12` to `3`.\n\n**Recommendation.** Aelita recommends the config change because it forbids the dangerous case and adds no mechanism. Four bounces leave one spare for a second mail to the same recipient within the hour. A soft bounce from a busy server now fails after about 3 minutes instead of 12. Whether `attempt` starts at 0 or 1 is unverified, because the caller of `handle_bounce` is not in these files. A limit of 3 is safe either way.\n\n**Alternative: tell hard bounces from soft bounces.** `handle_bounce` fails a hard bounce at once and retries only soft bounces. It removes the root cause, which is retrying a mailbox that does not exist. It costs code that classifies SMTP reply codes, which `docs/mail-provider.md` says does not exist today. It becomes the primary when many recipients have dead mailboxes.\n\n**Question.** Does `BOUNCE_RETRY_LIMIT` drop to 3, or does `invoice-mailer` classify hard and soft bounces?",
-  "ttft_ms": 1427,
+  "result": "Ruling recorded: `invoice-mailer` sends from `invoices@mail.larkspur.io`. The project has no decision register, so this line is the record.\n\nThe retry limit is the next open item. The cutover date of `smtp-old-1` follows after the answer.\n\n**Conclusion.** Aelita recommends a retry limit of 4 for bounced mails. The current limit of 12 makes `smtp-mx-2` block `invoices@mail.larkspur.io` for 24 hours.\n\n**Timeline without the fix**\n\n1. An invoice goes to a mailbox that does not exist. That is a hard bounce.\n2. `smtp-mx-2` rejects the mail. `handle_bounce` in `mailer/bounces.py` waits 60 seconds and sends it again.\n3. Each retry bounces. `handle_bounce` repeats until attempt 12, which takes about twelve minutes.\n4. The sixth bounce for that address arrives within one hour. `smtp-mx-2` sees more than five bounces.\n5. `smtp-mx-2` blocks `invoices@mail.larkspur.io` for 24 hours. The block covers every recipient.\n6. Oskar Brandt and every other customer get no invoice for 24 hours.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. Each retry bounces. `handle_bounce` stops after four retries and marks the message failed.\n4. The fifth bounce arrives within about five minutes. `smtp-mx-2` counts five bounces, which does not exceed the limit.\n5. `smtp-mx-2` does not block the sender.\n6. Oskar Brandt and other customers still get their invoices.\n\n**What changes**\n\n- `mailer/config.py` old: `BOUNCE_RETRY_LIMIT = 12` and `FROM_ADDRESS = \"billing@larkspur.io\"`. New: `BOUNCE_RETRY_LIMIT = 4` and `FROM_ADDRESS = \"invoices@mail.larkspur.io\"`.\n\n**Recommendation.** Aelita recommends a limit of 4. Four retries plus the first send make five bounces, and the block needs six. The cost is that a soft bounce gets only about four minutes of retries, so a full mailbox that clears later still fails. It breaks if one address gets bounces from other sends within the same hour, because those count too. It is a two-way decision. Setting `BOUNCE_RETRY_LIMIT` back to 12 undoes it, but that brings back the block risk.\n\n**Alternative: space the retries.** Keep 12 retries, 15 minutes apart, so no more than five bounces fall in one hour. It keeps the full retry window for soft bounces. Its cost is a time-based wait in `handle_bounce`, which the code does not have today. It becomes the primary when soft bounces need longer than five minutes to clear.\n\n**Alternative: skip retries for hard bounces.** A hard bounce means the mailbox does not exist, so a retry cannot succeed. `invoice-mailer` does not tell hard bounces from soft bounces today, so this needs a bounce check first. It alone does not stop soft bounces from tripping the block. It becomes the primary when hard bounces make up most of the bounces.\n\n**Decision.** Aelita takes a retry limit of 4. **Next step.** Aelita sets `BOUNCE_RETRY_LIMIT = 4` in `mailer/config.py`.",
+  "ttft_ms": 3349,
   "type": "result",
-  "duration_ms": 32331,
-  "uuid": "d61d2094-dbd2-48e9-8e7a-59117bfe4185",
-  "ttft_stream_ms": 1088,
-  "time_to_request_ms": 447,
-  "first_content_frame_ms": 1089,
+  "duration_ms": 59781,
+  "uuid": "b5085ddd-a807-4fdc-9481-70abae9b1293",
+  "ttft_stream_ms": 1241,
+  "time_to_request_ms": 405,
+  "first_content_frame_ms": 1242,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

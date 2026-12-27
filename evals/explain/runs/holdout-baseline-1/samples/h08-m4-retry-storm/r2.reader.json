@@ -1,30 +1,29 @@
 {
-  "key": "82a12f6b5602e4834a46f8857010d21809966bda85fc45cd8a073e4369d85685",
-  "cost_usd": 0.0378484,
+  "key": "853b1bb15d43c2b291f4f38e4d4652125dc5bee64c0abc83865549d0b0f7fb2a",
+  "cost_usd": 0.0244166,
   "reader": {
-    "decision": "Yes. Implement the bounded queue with load shedding in `ranker/server.py` first and leave the retry settings for the next item. Treat the cap value (700) as a starting point and tune it from real data.",
-    "decision_reason": "The message says unbounded dead work in `ranker` is what made the overload permanent, and a cap removes it within one service. The retry cuts are a separate second step. The numbers don't fully reconcile, so the cap needs tuning.",
+    "decision": "Approve the bounded `ranker` queue with the stale-request skip, plus removing `timeout` from `retry_on`. Aelita makes both changes and adds a test that a request queued past 500 ms is not scored.",
+    "decision_reason": "It removes the cause, which is scoring work for callers who have already left, so the queue no longer outlasts a merge. It is about 20 lines plus a config change, stores no data and can be reverted.",
     "reconstruction": {
-      "problem": "On 22 October a 4-minute slowdown in `ranker` during an index merge became a 37-minute search outage. Each user search turned into about 9 `ranker` requests (3 `web` attempts x 3 `query-gw` tries), which put load at about 3x the 1,200 per second capacity. `ranker` has an unbounded queue and keeps scoring requests whose clients already gave up. After the merge ended, the backlog kept every new request waiting past its timeout, and the retries refilled the queue.",
-      "what_breaks": "Search stayed down with a 97% error rate and a queue of about 180,000 until the maintenance page stopped user traffic at 14:39. The system could not recover by itself. Search worked again at 14:41.",
-      "fix": "Cap the `ranker` queue (for example MAX_QUEUED = 700, about 600 ms of work) and return 429 immediately beyond it. `query-gw` does not retry 429 because `retry_on` lists only timeout and 5xx. A second step cuts `web` MAX_ATTEMPTS from 3 to 1 and `query-gw` retries from 2 to 0 or 1. Alternatives: remove retries only, or drop expired requests using a client deadline.",
-      "cost": "A few rejected searches during a real overload. A cap set too low sheds healthy traffic, so it needs tuning. Until the retry cuts land, `web` still retries 429s at 3x. The deadline alternative needs a new header and changes in all three layers. The load numbers do not fully reconcile."
+      "problem": "A 4-minute index merge slowed `ranker` past the 600 ms gateway timeout, and search stayed down for 37 minutes until a maintenance page stopped user traffic.",
+      "what_breaks": "`ranker` keeps scoring requests whose callers timed out. Retries from `query-gw` and `web` multiply load up to nine times, so about 180,000 queued requests keep every new request late and the queue does not drain.",
+      "fix": "Cap in-flight requests at about 75 per instance and return 503 above that, skip scoring requests that waited over 500 ms, and change `retry_on` from `[timeout, 5xx]` to `[5xx]`.",
+      "cost": "About 20 lines in `ranker/server.py`. Users get fast errors instead of slow timeouts during a merge. The cap may shed too much if the real per-instance rate is below what `docs/capacity.md` says."
     },
-    "follow_up_questions": [
-      "Does `web`'s `fetchJson` retry on a 429? The message says it could not read `./http`, and if `web` retries 429s at 3x, shedding alone may not bring load down fast enough."
-    ],
-    "closing_answer": "Yes, implement the bounded queue in `ranker/server.py` first and leave the retry settings for the next item. Make the cap configurable and tune it from real data."
+    "undo_cost": "Low: revert the commit, which restores the old code. No data is stored.",
+    "follow_up_questions": [],
+    "closing_answer": "no question"
   },
   "raw": {
-    "duration_api_ms": 13644,
+    "duration_api_ms": 3958,
     "stop_reason": "tool_use",
-    "session_id": "afe0022b-ebdc-4520-b52f-102d3e74f9d8",
-    "total_cost_usd": 0.0378484,
+    "session_id": "2829eff4-360d-4d26-97ec-5b95f3c3eb0e",
+    "total_cost_usd": 0.0244166,
     "usage": {
-      "input_tokens": 4,
-      "cache_creation_input_tokens": 4313,
-      "cache_read_input_tokens": 7184,
-      "output_tokens": 1987,
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 4463,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 627,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -34,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4313,
+        "ephemeral_1h_input_tokens": 4463,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 913,
-          "cache_read_input_tokens": 5211,
-          "cache_creation_input_tokens": 1075,
+          "output_tokens": 627,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4463,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 1075
+            "ephemeral_1h_input_tokens": 4463
           },
           "type": "message"
         }
@@ -55,19 +54,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
-        "inputTokens": 4,
-        "outputTokens": 1987,
-        "cacheReadInputTokens": 7184,
-        "cacheCreationInputTokens": 4313,
+      "claude-sonnet-5-6": {
+        "inputTokens": 2,
+        "outputTokens": 627,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4463,
         "webSearchRequests": 0,
-        "costUSD": 0.0378484,
+        "costUSD": 0.0244166,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4313,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4463,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -102,32 +101,32 @@
     },
     "safety_stops": 0,
     "is_error": false,
-    "num_turns": 3,
+    "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Yes. Implement the bounded queue with load shedding in `ranker/server.py` first and leave the retry settings for the next item. Treat the cap value (700) as a starting point and tune it from real data.\",\"decision_reason\":\"The message says unbounded dead work in `ranker` is what made the overload permanent, and a cap removes it within one service. The retry cuts are a separate second step. The numbers don't fully reconcile, so the cap needs tuning.\",\"reconstruction\":{\"problem\":\"On 22 October a 4-minute slowdown in `ranker` during an index merge became a 37-minute search outage. Each user search turned into about 9 `ranker` requests (3 `web` attempts x 3 `query-gw` tries), which put load at about 3x the 1,200 per second capacity. `ranker` has an unbounded queue and keeps scoring requests whose clients already gave up. After the merge ended, the backlog kept every new request waiting past its timeout, and the retries refilled the queue.\",\"what_breaks\":\"Search stayed down with a 97% error rate and a queue of about 180,000 until the maintenance page stopped user traffic at 14:39. The system could not recover by itself. Search worked again at 14:41.\",\"fix\":\"Cap the `ranker` queue (for example MAX_QUEUED = 700, about 600 ms of work) and return 429 immediately beyond it. `query-gw` does not retry 429 because `retry_on` lists only timeout and 5xx. A second step cuts `web` MAX_ATTEMPTS from 3 to 1 and `query-gw` retries from 2 to 0 or 1. Alternatives: remove retries only, or drop expired requests using a client deadline.\",\"cost\":\"A few rejected searches during a real overload. A cap set too low sheds healthy traffic, so it needs tuning. Until the retry cuts land, `web` still retries 429s at 3x. The deadline alternative needs a new header and changes in all three layers. The load numbers do not fully reconcile.\"},\"follow_up_questions\":[\"Does `web`'s `fetchJson` retry on a 429? The message says it could not read `./http`, and if `web` retries 429s at 3x, shedding alone may not bring load down fast enough.\"],\"closing_answer\":\"Yes, implement the bounded queue in `ranker/server.py` first and leave the retry settings for the next item. Make the cap configurable and tune it from real data.\"}",
+    "result": "{\"decision\":\"Approve the bounded `ranker` queue with the stale-request skip, plus removing `timeout` from `retry_on`. Aelita makes both changes and adds a test that a request queued past 500 ms is not scored.\",\"decision_reason\":\"It removes the cause, which is scoring work for callers who have already left, so the queue no longer outlasts a merge. It is about 20 lines plus a config change, stores no data and can be reverted.\",\"reconstruction\":{\"problem\":\"A 4-minute index merge slowed `ranker` past the 600 ms gateway timeout, and search stayed down for 37 minutes until a maintenance page stopped user traffic.\",\"what_breaks\":\"`ranker` keeps scoring requests whose callers timed out. Retries from `query-gw` and `web` multiply load up to nine times, so about 180,000 queued requests keep every new request late and the queue does not drain.\",\"fix\":\"Cap in-flight requests at about 75 per instance and return 503 above that, skip scoring requests that waited over 500 ms, and change `retry_on` from `[timeout, 5xx]` to `[5xx]`.\",\"cost\":\"About 20 lines in `ranker/server.py`. Users get fast errors instead of slow timeouts during a merge. The cap may shed too much if the real per-instance rate is below what `docs/capacity.md` says.\"},\"undo_cost\":\"Low: revert the commit, which restores the old code. No data is stored.\",\"follow_up_questions\":[],\"closing_answer\":\"no question\"}",
     "structured_output": {
-      "decision": "Yes. Implement the bounded queue with load shedding in `ranker/server.py` first and leave the retry settings for the next item. Treat the cap value (700) as a starting point and tune it from real data.",
-      "decision_reason": "The message says unbounded dead work in `ranker` is what made the overload permanent, and a cap removes it within one service. The retry cuts are a separate second step. The numbers don't fully reconcile, so the cap needs tuning.",
+      "decision": "Approve the bounded `ranker` queue with the stale-request skip, plus removing `timeout` from `retry_on`. Aelita makes both changes and adds a test that a request queued past 500 ms is not scored.",
+      "decision_reason": "It removes the cause, which is scoring work for callers who have already left, so the queue no longer outlasts a merge. It is about 20 lines plus a config change, stores no data and can be reverted.",
       "reconstruction": {
-        "problem": "On 22 October a 4-minute slowdown in `ranker` during an index merge became a 37-minute search outage. Each user search turned into about 9 `ranker` requests (3 `web` attempts x 3 `query-gw` tries), which put load at about 3x the 1,200 per second capacity. `ranker` has an unbounded queue and keeps scoring requests whose clients already gave up. After the merge ended, the backlog kept every new request waiting past its timeout, and the retries refilled the queue.",
-        "what_breaks": "Search stayed down with a 97% error rate and a queue of about 180,000 until the maintenance page stopped user traffic at 14:39. The system could not recover by itself. Search worked again at 14:41.",
-        "fix": "Cap the `ranker` queue (for example MAX_QUEUED = 700, about 600 ms of work) and return 429 immediately beyond it. `query-gw` does not retry 429 because `retry_on` lists only timeout and 5xx. A second step cuts `web` MAX_ATTEMPTS from 3 to 1 and `query-gw` retries from 2 to 0 or 1. Alternatives: remove retries only, or drop expired requests using a client deadline.",
-        "cost": "A few rejected searches during a real overload. A cap set too low sheds healthy traffic, so it needs tuning. Until the retry cuts land, `web` still retries 429s at 3x. The deadline alternative needs a new header and changes in all three layers. The load numbers do not fully reconcile."
+        "problem": "A 4-minute index merge slowed `ranker` past the 600 ms gateway timeout, and search stayed down for 37 minutes until a maintenance page stopped user traffic.",
+        "what_breaks": "`ranker` keeps scoring requests whose callers timed out. Retries from `query-gw` and `web` multiply load up to nine times, so about 180,000 queued requests keep every new request late and the queue does not drain.",
+        "fix": "Cap in-flight requests at about 75 per instance and return 503 above that, skip scoring requests that waited over 500 ms, and change `retry_on` from `[timeout, 5xx]` to `[5xx]`.",
+        "cost": "About 20 lines in `ranker/server.py`. Users get fast errors instead of slow timeouts during a merge. The cap may shed too much if the real per-instance rate is below what `docs/capacity.md` says."
       },
-      "follow_up_questions": [
-        "Does `web`'s `fetchJson` retry on a 429? The message says it could not read `./http`, and if `web` retries 429s at 3x, shedding alone may not bring load down fast enough."
-      ],
-      "closing_answer": "Yes, implement the bounded queue in `ranker/server.py` first and leave the retry settings for the next item. Make the cap configurable and tune it from real data."
+      "undo_cost": "Low: revert the commit, which restores the old code. No data is stored.",
+      "follow_up_questions": [],
+      "closing_answer": "no question"
     },
-    "ttft_ms": 7914,
+    "ttft_ms": 4590,
     "type": "result",
-    "duration_ms": 14016,
-    "uuid": "60d586be-1b28-430b-8d63-e60ae1752f33",
-    "ttft_stream_ms": 1812,
-    "time_to_request_ms": 361,
-    "first_content_frame_ms": 1812,
+    "duration_ms": 4598,
+    "uuid": "88b9d2d7-fff4-4f54-9825-dc5d37ccb290",
+    "ttft_stream_ms": 1941,
+    "time_to_request_ms": 640,
+    "first_content_frame_ms": 1941,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

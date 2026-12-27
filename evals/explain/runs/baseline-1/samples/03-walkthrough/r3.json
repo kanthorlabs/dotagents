@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 11936,
+  "duration_api_ms": 13991,
   "stop_reason": "end_turn",
-  "session_id": "76509ac1-9a88-411b-80ad-0be3bedec50b",
-  "total_cost_usd": 0.0240384,
+  "session_id": "b95e195b-e253-42fa-9050-5bc9948c97fd",
+  "total_cost_usd": 0.0023665500000000003,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 1745,
-    "cache_read_input_tokens": 23564,
-    "output_tokens": 1469,
+    "cache_creation_input_tokens": 2596,
+    "cache_read_input_tokens": 31725,
+    "output_tokens": 3059,
     "output_tokens_details": {
-      "thinking_tokens": 249
+      "thinking_tokens": 1952
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 1745,
+      "ephemeral_1h_input_tokens": 2596,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 1014,
-        "cache_read_input_tokens": 8053,
-        "cache_creation_input_tokens": 1269,
+        "output_tokens": 2408,
+        "cache_read_input_tokens": 11117,
+        "cache_creation_input_tokens": 1342,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1269
+          "ephemeral_1h_input_tokens": 1342
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
+    "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 1469,
-      "cacheReadInputTokens": 23564,
-      "cacheCreationInputTokens": 1745,
+      "outputTokens": 3059,
+      "cacheReadInputTokens": 31725,
+      "cacheCreationInputTokens": 2596,
       "webSearchRequests": 0,
-      "costUSD": 0.0240384,
+      "costUSD": 0.0023665500000000003,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 249,
+      "thinkingTokens": 1952,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 1745,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 2596,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -88,14 +88,15 @@
   "num_turns": 6,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`mintctl deploy staging` builds the current commit as a Docker image and pushes it to `registry.mint.internal`. It then points the `mint-shop` deployment on `gke-mint-staging` at that image, waits for the rollout, and posts to Slack.\n\n**Timeline**\n\n1. **Entry.** Ines Albrecht runs the command inside `mint-shop`. This directory has no CLI entry point, so I could not see how `deploy(\"staging\")` gets called. I assume something outside these files does it.\n2. **Config.** `deploy()` in `mintctl/deploy.py` opens `mint.toml` from the current directory. It reads `env.staging`: cluster `gke-mint-staging`, namespace `shop`, channel `#deploys-staging`.\n3. **Tag.** `git rev-parse --short HEAD` gives the commit sha. The tag becomes `registry.mint.internal/mint-shop:<sha>`. The working tree is not checked, so uncommitted changes go into the image under the sha of the last commit.\n4. **Build.** `docker build -t <tag> .` runs in the repository root.\n5. **Push.** `docker push <tag>` uploads the image to `registry.mint.internal`.\n6. **Release.** `kubectl --context gke-mint-staging -n shop set image deployment/mint-shop web=<tag>` updates the `web` container.\n7. **Wait.** `kubectl rollout status deployment/mint-shop --timeout=300s` blocks until the rollout finishes or 300 seconds pass.\n8. **Notify.** `slack.post` sends \"mint-shop <sha> is live on staging\" to `#deploys-staging`. It uses the webhook in `MINT_SLACK_WEBHOOK` with a 10-second timeout.\n\n**Failure behaviour.** Steps 4 to 7 use `check=True`, so the first failing command raises and stops everything after it. A failed build sends no Slack message. A failed rollout leaves the new image set on the deployment, and no rollback runs. If `MINT_SLACK_WEBHOOK` is unset, step 8 raises `KeyError` after the deploy has already succeeded.\n\n**Next step.** If you want, I can trace the entry point once you tell me where `mintctl` is wired to `deploy`.",
-  "ttft_ms": 1662,
+  "result": "`mintctl deploy staging` builds an image from the working directory, pushes it, points the staging deployment at it, waits for the rollout, and posts to Slack.\n\n**Outside the code**\n\n- No file in `mintctl/` calls `deploy(\"staging\")`, so I could not confirm how the command maps to `deploy()`.\n- Docker and kubectl credentials come from Ines Albrecht's machine. The code never checks who is running it.\n- The command reads `mint.toml` from the current directory, so it must run from the repository root.\n- It needs the `MINT_SLACK_WEBHOOK` environment variable.\n\n**Timeline**\n\n1. Ines Albrecht runs `mintctl deploy staging` from the `mint-shop` root.\n2. `deploy.py` reads `mint.toml` and selects `[env.staging]`: cluster `gke-mint-staging`, namespace `shop`, channel `#deploys-staging`.\n3. `git rev-parse --short HEAD` returns the short commit SHA. Uncommitted changes are not checked and not included in the image.\n4. `docker build -t registry.mint.internal/mint-shop:<sha> .` builds the image from the working directory.\n5. `docker push` uploads the tag to `registry.mint.internal`.\n6. `kubectl set image deployment/mint-shop web=<tag>` updates the `shop` namespace in `gke-mint-staging`.\n7. `kubectl rollout status` waits up to 300 seconds. If it fails, the run stops here and no Slack message is sent.\n8. `slack.post` sends \"mint-shop <sha> is live on staging\" to `#deploys-staging`. If the post fails, the command exits with an error even though staging already runs the new image.",
+  "ttft_ms": 1833,
   "type": "result",
-  "duration_ms": 12470,
-  "uuid": "7b44c580-5c6f-459b-870a-274af95bbb2d",
-  "ttft_stream_ms": 1522,
-  "time_to_request_ms": 504,
-  "first_content_frame_ms": 1522,
+  "duration_ms": 14688,
+  "uuid": "8c1ae535-42b4-4eb3-9084-e51adfeabf60",
+  "ttft_stream_ms": 1289,
+  "time_to_request_ms": 667,
+  "first_content_frame_ms": 1289,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

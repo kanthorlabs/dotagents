@@ -1,31 +1,32 @@
 {
-  "key": "93416b111b3e28bde5814632118f75ec892714a68754fc743eaa5a311ac0f5d8",
-  "cost_usd": 0.0204313,
+  "key": "4ef280de39bb9c5f2d29ad33aa144bd7b8e0347cafb6f31adc6d7c26a049bc6c",
+  "cost_usd": 0.025716600000000003,
   "reader": {
-    "decision": "Go with the queued export: enqueue render_invoice_csv on the `documents` queue, return 202, and email a signed link. Before merging, confirm the storage.put signature and that taskq has no tight task time limit.",
-    "decision_reason": "The message shows the 504 comes from the 30s idle timeout while the whole CSV is built in memory. Queuing removes that cause and also frees the saturated web workers (12/12). Streaming would leave workers held for minutes per export, and tenants needing more than 300s would still be cut. The contract change is the cost, and the message gives no sign that any client needs the file in the response body.",
+    "decision": "Not approving the one-way switch yet. As a stopgap for next month-end, raise `idle_timeout_seconds` in `deploy/gateway.yaml` from 30 to 300, and hold the `documents` task until I know whether clients depend on a 200 CSV and whether emailed links are acceptable.",
+    "decision_reason": "The task breaks any client expecting a 200 CSV and is one-way, and the message does not say whether such clients exist. The timeout change is a single revertible value that covers the current 240-second largest export.",
     "reconstruction": {
-      "problem": "export_invoices in app/exports.py builds the full CSV (1,840,211 rows) in a StringIO before sending any byte. The build takes about 240s total (18s query plus 222s writing). gw-billing has idle_timeout_seconds=30, so it closes the connection and returns 504 for the largest tenants.",
-      "what_breaks": "Large tenants never receive a file. Retries start more long builds. At month end about 900 exports saturate the web workers (12/12) and push /invoices p99 to 9.4s, up from 0.4s on 2026-10-15.",
-      "fix": "Enqueue render_invoice_csv(tenant_id, recipient) on the taskq `documents` queue, modelled on render_invoice_pdf. The handler returns 202. The task writes rows to a file, calls storage.put and storage.signed_url, then mailer.send with the link. Also change app/exports.py, add jobs/invoice_csv.py, and add one line to docs/exports.md.",
-      "cost": "The contract changes: callers get a 202 and an email instead of a file. Any client that parses the CSV from the response body will break. `documents` shares capacity with invoice PDFs at the month-end peak. The storage.put signature and taskq time limits are unverified."
+      "problem": "`export_invoices` builds the whole CSV before sending a byte (18 s query plus 222 s writing for 1.84 million rows), while `gw-billing` closes the connection after 30 s of silence.",
+      "what_breaks": "Large tenants get 504, the worker keeps building for nobody, and at month end all 12 web workers fill up, pushing `/invoices` p99 latency to 9.4 s.",
+      "fix": "The route enqueues a `documents` task and returns 202 with a status URL; the task writes the CSV to a temp file, stores it and emails a signed link valid for 72 hours.",
+      "cost": "One task, one stored file and one email per export; clients expecting a 200 CSV break; accountants lose the direct download; stored files need a retention rule. The `taskq`, `storage` and `mailer` calls are unchecked against the package."
     },
+    "undo_cost": "Restore the synchronous route and clean up the stored files.",
     "follow_up_questions": [
-      "Does any known client parse the CSV from the response body of GET /exports/invoices.csv?",
-      "Does storage.put accept a file or file path, and does taskq enforce a task time limit that a roughly 4 minute export could hit?"
+      "Does any client or integration depend on `GET /exports/invoices.csv` returning a 200 CSV?",
+      "Is an emailed 72-hour link acceptable to accountants and for this invoice data, or must they get the file on the same click?"
     ],
-    "closing_answer": "Make export_invoices a queued job with an emailed signed link. Streaming from the handler is the fallback only if a client must get the file in the response body."
+    "closing_answer": "Not yet. I first need to know whether any client depends on the 200 CSV response and whether accountants can accept an emailed link. Meanwhile, raise the gateway idle timeout to 300 seconds as a stopgap."
   },
   "raw": {
-    "duration_api_ms": 6206,
+    "duration_api_ms": 5256,
     "stop_reason": "tool_use",
-    "session_id": "04ff0b0e-dc94-4de5-ba2a-ba955203e0be",
-    "total_cost_usd": 0.0204313,
+    "session_id": "405f6879-ab4c-4115-89cb-17a24d88ae90",
+    "total_cost_usd": 0.025716600000000003,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 2870,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 875,
+      "cache_creation_input_tokens": 4388,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 787,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -35,19 +36,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 2870,
+        "ephemeral_1h_input_tokens": 4388,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 875,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 2870,
+          "output_tokens": 787,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4388,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 2870
+            "ephemeral_1h_input_tokens": 4388
           },
           "type": "message"
         }
@@ -56,19 +57,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 875,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 2870,
+        "outputTokens": 787,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4388,
         "webSearchRequests": 0,
-        "costUSD": 0.0204313,
+        "costUSD": 0.025716600000000003,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 2870,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4388,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -106,30 +107,32 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Go with the queued export: enqueue render_invoice_csv on the `documents` queue, return 202, and email a signed link. Before merging, confirm the storage.put signature and that taskq has no tight task time limit.\",\"decision_reason\":\"The message shows the 504 comes from the 30s idle timeout while the whole CSV is built in memory. Queuing removes that cause and also frees the saturated web workers (12/12). Streaming would leave workers held for minutes per export, and tenants needing more than 300s would still be cut. The contract change is the cost, and the message gives no sign that any client needs the file in the response body.\",\"reconstruction\":{\"problem\":\"export_invoices in app/exports.py builds the full CSV (1,840,211 rows) in a StringIO before sending any byte. The build takes about 240s total (18s query plus 222s writing). gw-billing has idle_timeout_seconds=30, so it closes the connection and returns 504 for the largest tenants.\",\"what_breaks\":\"Large tenants never receive a file. Retries start more long builds. At month end about 900 exports saturate the web workers (12/12) and push /invoices p99 to 9.4s, up from 0.4s on 2026-10-15.\",\"fix\":\"Enqueue render_invoice_csv(tenant_id, recipient) on the taskq `documents` queue, modelled on render_invoice_pdf. The handler returns 202. The task writes rows to a file, calls storage.put and storage.signed_url, then mailer.send with the link. Also change app/exports.py, add jobs/invoice_csv.py, and add one line to docs/exports.md.\",\"cost\":\"The contract changes: callers get a 202 and an email instead of a file. Any client that parses the CSV from the response body will break. `documents` shares capacity with invoice PDFs at the month-end peak. The storage.put signature and taskq time limits are unverified.\"},\"follow_up_questions\":[\"Does any known client parse the CSV from the response body of GET /exports/invoices.csv?\",\"Does storage.put accept a file or file path, and does taskq enforce a task time limit that a roughly 4 minute export could hit?\"],\"closing_answer\":\"Make export_invoices a queued job with an emailed signed link. Streaming from the handler is the fallback only if a client must get the file in the response body.\"}",
+    "result": "{\"decision\":\"Not approving the one-way switch yet. As a stopgap for next month-end, raise `idle_timeout_seconds` in `deploy/gateway.yaml` from 30 to 300, and hold the `documents` task until I know whether clients depend on a 200 CSV and whether emailed links are acceptable.\",\"decision_reason\":\"The task breaks any client expecting a 200 CSV and is one-way, and the message does not say whether such clients exist. The timeout change is a single revertible value that covers the current 240-second largest export.\",\"reconstruction\":{\"problem\":\"`export_invoices` builds the whole CSV before sending a byte (18 s query plus 222 s writing for 1.84 million rows), while `gw-billing` closes the connection after 30 s of silence.\",\"what_breaks\":\"Large tenants get 504, the worker keeps building for nobody, and at month end all 12 web workers fill up, pushing `/invoices` p99 latency to 9.4 s.\",\"fix\":\"The route enqueues a `documents` task and returns 202 with a status URL; the task writes the CSV to a temp file, stores it and emails a signed link valid for 72 hours.\",\"cost\":\"One task, one stored file and one email per export; clients expecting a 200 CSV break; accountants lose the direct download; stored files need a retention rule. The `taskq`, `storage` and `mailer` calls are unchecked against the package.\"},\"undo_cost\":\"Restore the synchronous route and clean up the stored files.\",\"follow_up_questions\":[\"Does any client or integration depend on `GET /exports/invoices.csv` returning a 200 CSV?\",\"Is an emailed 72-hour link acceptable to accountants and for this invoice data, or must they get the file on the same click?\"],\"closing_answer\":\"Not yet. I first need to know whether any client depends on the 200 CSV response and whether accountants can accept an emailed link. Meanwhile, raise the gateway idle timeout to 300 seconds as a stopgap.\"}",
     "structured_output": {
-      "decision": "Go with the queued export: enqueue render_invoice_csv on the `documents` queue, return 202, and email a signed link. Before merging, confirm the storage.put signature and that taskq has no tight task time limit.",
-      "decision_reason": "The message shows the 504 comes from the 30s idle timeout while the whole CSV is built in memory. Queuing removes that cause and also frees the saturated web workers (12/12). Streaming would leave workers held for minutes per export, and tenants needing more than 300s would still be cut. The contract change is the cost, and the message gives no sign that any client needs the file in the response body.",
+      "decision": "Not approving the one-way switch yet. As a stopgap for next month-end, raise `idle_timeout_seconds` in `deploy/gateway.yaml` from 30 to 300, and hold the `documents` task until I know whether clients depend on a 200 CSV and whether emailed links are acceptable.",
+      "decision_reason": "The task breaks any client expecting a 200 CSV and is one-way, and the message does not say whether such clients exist. The timeout change is a single revertible value that covers the current 240-second largest export.",
       "reconstruction": {
-        "problem": "export_invoices in app/exports.py builds the full CSV (1,840,211 rows) in a StringIO before sending any byte. The build takes about 240s total (18s query plus 222s writing). gw-billing has idle_timeout_seconds=30, so it closes the connection and returns 504 for the largest tenants.",
-        "what_breaks": "Large tenants never receive a file. Retries start more long builds. At month end about 900 exports saturate the web workers (12/12) and push /invoices p99 to 9.4s, up from 0.4s on 2026-10-15.",
-        "fix": "Enqueue render_invoice_csv(tenant_id, recipient) on the taskq `documents` queue, modelled on render_invoice_pdf. The handler returns 202. The task writes rows to a file, calls storage.put and storage.signed_url, then mailer.send with the link. Also change app/exports.py, add jobs/invoice_csv.py, and add one line to docs/exports.md.",
-        "cost": "The contract changes: callers get a 202 and an email instead of a file. Any client that parses the CSV from the response body will break. `documents` shares capacity with invoice PDFs at the month-end peak. The storage.put signature and taskq time limits are unverified."
+        "problem": "`export_invoices` builds the whole CSV before sending a byte (18 s query plus 222 s writing for 1.84 million rows), while `gw-billing` closes the connection after 30 s of silence.",
+        "what_breaks": "Large tenants get 504, the worker keeps building for nobody, and at month end all 12 web workers fill up, pushing `/invoices` p99 latency to 9.4 s.",
+        "fix": "The route enqueues a `documents` task and returns 202 with a status URL; the task writes the CSV to a temp file, stores it and emails a signed link valid for 72 hours.",
+        "cost": "One task, one stored file and one email per export; clients expecting a 200 CSV break; accountants lose the direct download; stored files need a retention rule. The `taskq`, `storage` and `mailer` calls are unchecked against the package."
       },
+      "undo_cost": "Restore the synchronous route and clean up the stored files.",
       "follow_up_questions": [
-        "Does any known client parse the CSV from the response body of GET /exports/invoices.csv?",
-        "Does storage.put accept a file or file path, and does taskq enforce a task time limit that a roughly 4 minute export could hit?"
+        "Does any client or integration depend on `GET /exports/invoices.csv` returning a 200 CSV?",
+        "Is an emailed 72-hour link acceptable to accountants and for this invoice data, or must they get the file on the same click?"
       ],
-      "closing_answer": "Make export_invoices a queued job with an emailed signed link. Streaming from the handler is the fallback only if a client must get the file in the response body."
+      "closing_answer": "Not yet. I first need to know whether any client depends on the 200 CSV response and whether accountants can accept an emailed link. Meanwhile, raise the gateway idle timeout to 300 seconds as a stopgap."
     },
-    "ttft_ms": 6666,
+    "ttft_ms": 5847,
     "type": "result",
-    "duration_ms": 6680,
-    "uuid": "0b8acc17-0aca-48bd-9297-a9365d5ccaac",
-    "ttft_stream_ms": 1362,
-    "time_to_request_ms": 474,
-    "first_content_frame_ms": 1362,
+    "duration_ms": 5864,
+    "uuid": "31ee1a6a-3f5d-4059-ac1a-e4ea3ff529f5",
+    "ttft_stream_ms": 1532,
+    "time_to_request_ms": 608,
+    "first_content_frame_ms": 1532,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

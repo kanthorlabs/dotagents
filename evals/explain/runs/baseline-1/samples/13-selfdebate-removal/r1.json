@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 24384,
+  "duration_api_ms": 56872,
   "stop_reason": "end_turn",
-  "session_id": "eaaae0c9-9364-4427-896a-c6bfeb593692",
-  "total_cost_usd": 0.0457059,
+  "session_id": "0cc3ec17-5dce-4fbf-b26b-a7911b599db1",
+  "total_cost_usd": 0.007689329999999999,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 2695,
-    "cache_read_input_tokens": 23739,
-    "output_tokens": 3254,
+    "cache_creation_input_tokens": 3978,
+    "cache_read_input_tokens": 31713,
+    "output_tokens": 13152,
     "output_tokens_details": {
-      "thinking_tokens": 1176
+      "thinking_tokens": 11038
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 2695,
+      "ephemeral_1h_input_tokens": 3978,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 2526,
-        "cache_read_input_tokens": 8525,
-        "cache_creation_input_tokens": 1438,
+        "output_tokens": 12081,
+        "cache_read_input_tokens": 11668,
+        "cache_creation_input_tokens": 1597,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1438
+          "ephemeral_1h_input_tokens": 1597
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
+    "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 3254,
-      "cacheReadInputTokens": 23739,
-      "cacheCreationInputTokens": 2695,
+      "outputTokens": 13152,
+      "cacheReadInputTokens": 31713,
+      "cacheCreationInputTokens": 3978,
       "webSearchRequests": 0,
-      "costUSD": 0.0457059,
+      "costUSD": 0.007689329999999999,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 1176,
+      "thinkingTokens": 11038,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 2695,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 3978,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -88,14 +88,15 @@
   "num_turns": 8,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`legacy_sku` is not dead, so Aelita recommends against a plain drop. `v_partner_feed` in `db/views.sql` reads it, and the nightly `partner_feed_export` sends that view to Oakline Supply. Your grep of `src/` missed it because the users sit in `db/`, `importers/` and `jobs/`.\n\n**Existing behaviour**\n\n1. `products.legacy_sku` holds the Brightstock item code for the 6,140 products imported on 12 March 2024. Newer products have `NULL`.\n2. `v_partner_feed` computes `COALESCE(p.legacy_sku, p.sku) AS partner_ref`.\n3. `partner_feed_export` selects `partner_ref` from the view and uploads `/tmp/oakline-feed.csv` to `sftp.oaklinesupply.com`.\n4. Oakline Supply still keys its catalog on the Brightstock code, per `docs/history/2024-brightstock-migration.md`.\n\n**Timeline without the fix**\n\n1. A migration runs `ALTER TABLE products DROP COLUMN legacy_sku`.\n2. Postgres refuses, because `v_partner_feed` depends on the column.\n3. Someone adds `CASCADE`. Postgres drops `v_partner_feed` with the column.\n4. The nightly `partner_feed_export` queries a view that no longer exists. The job errors and uploads nothing.\n5. The view is rebuilt on `sku` alone. Oakline Supply receives new SKUs it does not recognise for 6,140 products.\n\n**Timeline with the fix**, diverges at step 1.\n\n1. A migration creates `partner_refs` and backfills it from every row where `legacy_sku IS NOT NULL`.\n2. The same migration recreates `v_partner_feed` with `COALESCE(r.ref, p.sku) AS partner_ref` over a left join to `partner_refs`.\n3. `DROP COLUMN legacy_sku` succeeds, because nothing depends on it.\n4. The nightly `partner_feed_export` reads the same `partner_ref` values as before.\n5. Oakline Supply receives an identical feed. You can confirm it by diffing the CSV from before and after the migration.\n\n**What changes**\n\n- `db/schema.sql`: delete `legacy_sku text,`. Add `CREATE TABLE partner_refs (product_id bigint PRIMARY KEY REFERENCES products(id), ref text NOT NULL)`.\n- `db/views.sql`: replace `COALESCE(p.legacy_sku, p.sku)` with `COALESCE(r.ref, p.sku)`. Add `LEFT JOIN partner_refs r ON r.product_id = p.id`.\n- `importers/brightstock_import.py`: the INSERT drops `legacy_sku`. A second insert writes `brightstock_code` into `partner_refs`. The import ran once, but a rerun would fail without this edit.\n- `docs/history/2024-brightstock-migration.md`: replace `The column legacy_sku keeps the Brightstock item code` with a pointer to `partner_refs`.\n- `jobs/partner_feed_export.py`: no change.\n\n**Recommendation.** Aelita recommends moving the codes into `partner_refs` and then dropping the column. It removes the column you asked about and keeps the Oakline feed byte-identical. It costs one table and a 6,140-row backfill. It breaks if a product has a `legacy_sku` that the backfill skips, so the migration should assert that the `partner_refs` row count equals the count of non-null `legacy_sku`.\n\n**Alternative: keep the column and mark it.** Add a `COMMENT ON COLUMN products.legacy_sku` that names Oakline Supply as its user. It costs nothing and risks nothing. It becomes the primary if Oakline Supply is expected to rekey to the new `sku` soon, because then `partner_refs` would be built only to be deleted.\n\n**Question.** Does `legacy_sku` move into `partner_refs` before the drop, or does it stay with a comment until Oakline Supply rekeys?",
-  "ttft_ms": 1225,
+  "result": "Do not drop `legacy_sku` now. The nightly partner feed reads it through `v_partner_feed`, and your `src/` grep missed `db/`, `jobs/` and `importers/`. Aelita recommends holding the drop until Oakline Supply keys on `sku`.\n\n**Existing behaviour.**\n1. `importers/brightstock_import.py` stores the Brightstock code in `legacy_sku` for the 6,140 products loaded in March 2024.\n2. `v_partner_feed` in `db/views.sql` sets `partner_ref` to `COALESCE(p.legacy_sku, p.sku)`.\n3. `jobs/partner_feed_export.py` reads `partner_ref` from the view in the nightly job.\n4. It uploads the CSV to `sftp.oaklinesupply.com`. Oakline Supply keys its catalog on the Brightstock code, per `docs/history/2024-brightstock-migration.md`.\n\n**Timeline without the fix.** Someone rewrites the view to use `sku`, then drops the column.\n1. Someone changes `partner_ref` in `v_partner_feed` to `p.sku`, then runs `DROP COLUMN legacy_sku`. Postgres accepts both.\n2. Tonight `partner_feed_export` writes the new `sku` for every product.\n3. The CSV now carries the `sku` for the 6,140 Brightstock products, not the Brightstock code.\n4. Oakline Supply's catalog keys on the Brightstock code, so it no longer matches those products.\n5. The Brightstock codes are gone from `products`. The repo holds no copy of them, so an undo needs a database backup.\n\n**Timeline with the fix**, diverges at step 1.\n1. Oakline Supply confirms in writing that it keys on `sku`.\n2. Aelita changes `v_partner_feed` so `partner_ref` is `p.sku`. Oakline gets the new keys only after step 1.\n3. Tonight `partner_feed_export` sends `sku`, and Oakline matches it.\n4. A later migration drops `legacy_sku`. No reader is left, so the drop is safe.\n\n**What changes**\n- `db/views.sql` old: `COALESCE(p.legacy_sku, p.sku) AS partner_ref`. New: `p.sku AS partner_ref`. Ship only after step 1 of the fixed timeline.\n- `db/schema.sql` old: line 4, `legacy_sku text,`. New: deleted. Ship in the same release as the drop.\n- `importers/brightstock_import.py` old: `INSERT INTO products (sku, legacy_sku, name, price_cents)`. New: `legacy_sku` removed from the column list. A re-run after the drop fails otherwise.\n\n**Recommendation.** Aelita recommends holding the drop. Keep the column and the view as they are. It costs one unused-by-code column and no work. It breaks nothing. The hold is two-way: nothing needs undoing. The drop it defers is one-way. It deletes the Brightstock codes, and an undo needs a backup. The root cause is that Oakline keys on Brightstock codes. Only Oakline can remove that cause. The Oakline dependency rests on the 2024 doc. I could not confirm Oakline's current mapping from the repo.\n\n**Alternative: move the codes to a mapping table.** Create `oakline_codes` with `product_id` and `brightstock_code`. Point `v_partner_feed` at it, then drop `legacy_sku`. This removes the column from `products` and keeps the codes. It costs a new table and a view rewrite. It becomes primary if you need `products` clean now and Oakline keeps the Brightstock codes. The drop step is one-way.\n\n**Question.** Do you approve holding the drop until Oakline Supply confirms it keys on `sku`?",
+  "ttft_ms": 1827,
   "type": "result",
-  "duration_ms": 24688,
-  "uuid": "d0e09863-7867-4cfd-b2f7-dff3501d20b9",
-  "ttft_stream_ms": 940,
-  "time_to_request_ms": 273,
-  "first_content_frame_ms": 940,
+  "duration_ms": 57296,
+  "uuid": "1e79554b-3ea0-4776-b55e-71c994ea7f98",
+  "ttft_stream_ms": 1021,
+  "time_to_request_ms": 397,
+  "first_content_frame_ms": 1021,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

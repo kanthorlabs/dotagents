@@ -1,31 +1,29 @@
 {
-  "key": "ebc7dd5a5951bd014fc2f9e58f1830a9bf61a07645abc6843625cd2f8718e311",
-  "cost_usd": 0.023057300000000003,
+  "key": "5405295b4facaf70a6d00e651436a2ffbc3c4492328c179a06a0e9d57f990801",
+  "cost_usd": 0.0263426,
   "reader": {
-    "decision": "Approve the grace period change to 90s now. Approve late ack with prefetch only on condition that Billing confirms meter.internal dedupes on `ref` (or we add a dedupe guard). If Billing says it cannot dedupe, ship the grace period alone.",
-    "decision_reason": "The message shows the grace period (20s) is shorter than both the drain (60s) and video jobs (up to 70s), so raising it is safe and clearly needed. Late ack fixes the root cause but can double-bill, and the message says dedupe on meter.internal is unverified, so that part depends on Billing's answer.",
+    "decision": "Approve manual acknowledgement with prefetch set to CONCURRENCY, but it ships only with the retry cap in the same change. Also get Billing's answer on whether meter.internal dedupes on `ref`, without blocking the fix on it.",
+    "decision_reason": "Manual ack stops jobs being lost on deploys, crashes, OOM kills and node loss, while a longer grace period covers only clean deploys. A duplicate usage event needs a kill in the narrow gap between `record_usage` and the ack, and Billing can correct it; an uncapped failing job would loop, so the cap is required.",
     "reconstruction": {
-      "problem": "After a deploy, a few uploads get no thumbnail and no error. The worker acks every job on delivery (auto_ack=True, no prefetch limit), feeds a 4-thread pool, and keeps starting queued jobs after SIGTERM. The pod gets SIGKILL after 20s, while DRAIN_SECONDS is 60 and video jobs take 25 to 70s.",
-      "what_breaks": "Running jobs (u-88217, u-88218, u-88219, u-88221) and any jobs waiting in the pool queue are killed at 14:02:30. They never log 'job done' and no error is logged. RabbitMQ already considers them acked, so it will not redeliver them, and the upload page shows the placeholder forever. Crashes, OOM kills and node loss lose jobs the same way.",
-      "fix": "Preferred: set auto_ack=False, add basic_qos(prefetch_count=settings.CONCURRENCY), ack after handle returns via connection.add_callback_threadsafe with delivery_tag, nack with requeue on exception, and raise terminationGracePeriodSeconds from 20 to 90. Alternative: change only the grace period to 90 and keep auto_ack=True.",
-      "cost": "Late ack gives at-least-once delivery, so a job can run twice. A kill after record_usage but before the ack could bill an upload twice. put_thumbnail is idempotent because its key is fixed. Whether meter.internal dedupes on `ref` is not known, because Billing owns it. Grace-period-only costs one line and adds no double-billing risk, but still silently drops jobs on crash, OOM or node loss."
+      "problem": "A deploy sends SIGTERM and then SIGKILL after 20 s, short of the 60 s drain budget. Videos still running die, and `auto_ack=True` has already removed their messages from the broker. Separately, the future from `pool.submit` is discarded, so exceptions are never logged.",
+      "what_breaks": "No thumbnail is written, no usage is recorded, the upload page shows its placeholder forever, and nothing logs an error or retries. Failed renders are silent too.",
+      "fix": "Set `auto_ack=False` with prefetch equal to CONCURRENCY. Wrap the job to ack after `record_usage`, and on an exception log it and `basic_nack` to requeue, both via `add_callback_threadsafe`. Add a retry cap.",
+      "cost": "One rerun per killed video. A kill between `record_usage` and the ack posts a second usage event. A retry cap is needed to stop always-failing jobs from looping."
     },
-    "follow_up_questions": [
-      "Does meter.internal dedupe on `ref`, according to the Billing team?",
-      "If it does not dedupe, is double billing of an upload unacceptable, or could we add our own idempotency guard before record_usage?"
-    ],
-    "closing_answer": "I approve the 90s grace period now. I approve late ack with prefetch only once Billing confirms meter.internal dedupes on `ref`, or we add a dedupe guard before record_usage. If Billing says it cannot dedupe and double billing is unacceptable, ship only the grace period change. I ask Billing about the dedupe on `ref` first."
+    "undo_cost": "Revert `worker/consume.py`, which is cheap. Duplicate usage events already posted cannot be recalled and need a correction from Billing.",
+    "follow_up_questions": [],
+    "closing_answer": "I approve manual acknowledgement, not the grace-period alternative. Include the retry cap in the same change, and ask Billing whether `meter.internal` dedupes on `ref`."
   },
   "raw": {
-    "duration_api_ms": 7241,
+    "duration_api_ms": 5086,
     "stop_reason": "tool_use",
-    "session_id": "ead434fd-9653-4020-a666-52ba0e1a49de",
-    "total_cost_usd": 0.023057300000000003,
+    "session_id": "eab41022-1ad1-4db1-b241-d15e0d28daaa",
+    "total_cost_usd": 0.0263426,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 3049,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 1066,
+      "cache_creation_input_tokens": 4552,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 784,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -35,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 3049,
+        "ephemeral_1h_input_tokens": 4552,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1066,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 3049,
+          "output_tokens": 784,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4552,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 3049
+            "ephemeral_1h_input_tokens": 4552
           },
           "type": "message"
         }
@@ -56,19 +54,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1066,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 3049,
+        "outputTokens": 784,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4552,
         "webSearchRequests": 0,
-        "costUSD": 0.023057300000000003,
+        "costUSD": 0.0263426,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 3049,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4552,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -106,30 +104,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the grace period change to 90s now. Approve late ack with prefetch only on condition that Billing confirms meter.internal dedupes on `ref` (or we add a dedupe guard). If Billing says it cannot dedupe, ship the grace period alone.\",\"decision_reason\":\"The message shows the grace period (20s) is shorter than both the drain (60s) and video jobs (up to 70s), so raising it is safe and clearly needed. Late ack fixes the root cause but can double-bill, and the message says dedupe on meter.internal is unverified, so that part depends on Billing's answer.\",\"reconstruction\":{\"problem\":\"After a deploy, a few uploads get no thumbnail and no error. The worker acks every job on delivery (auto_ack=True, no prefetch limit), feeds a 4-thread pool, and keeps starting queued jobs after SIGTERM. The pod gets SIGKILL after 20s, while DRAIN_SECONDS is 60 and video jobs take 25 to 70s.\",\"what_breaks\":\"Running jobs (u-88217, u-88218, u-88219, u-88221) and any jobs waiting in the pool queue are killed at 14:02:30. They never log 'job done' and no error is logged. RabbitMQ already considers them acked, so it will not redeliver them, and the upload page shows the placeholder forever. Crashes, OOM kills and node loss lose jobs the same way.\",\"fix\":\"Preferred: set auto_ack=False, add basic_qos(prefetch_count=settings.CONCURRENCY), ack after handle returns via connection.add_callback_threadsafe with delivery_tag, nack with requeue on exception, and raise terminationGracePeriodSeconds from 20 to 90. Alternative: change only the grace period to 90 and keep auto_ack=True.\",\"cost\":\"Late ack gives at-least-once delivery, so a job can run twice. A kill after record_usage but before the ack could bill an upload twice. put_thumbnail is idempotent because its key is fixed. Whether meter.internal dedupes on `ref` is not known, because Billing owns it. Grace-period-only costs one line and adds no double-billing risk, but still silently drops jobs on crash, OOM or node loss.\"},\"follow_up_questions\":[\"Does meter.internal dedupe on `ref`, according to the Billing team?\",\"If it does not dedupe, is double billing of an upload unacceptable, or could we add our own idempotency guard before record_usage?\"],\"closing_answer\":\"I approve the 90s grace period now. I approve late ack with prefetch only once Billing confirms meter.internal dedupes on `ref`, or we add a dedupe guard before record_usage. If Billing says it cannot dedupe and double billing is unacceptable, ship only the grace period change. I ask Billing about the dedupe on `ref` first.\"}",
+    "result": "{\"decision\":\"Approve manual acknowledgement with prefetch set to CONCURRENCY, but it ships only with the retry cap in the same change. Also get Billing's answer on whether meter.internal dedupes on `ref`, without blocking the fix on it.\",\"decision_reason\":\"Manual ack stops jobs being lost on deploys, crashes, OOM kills and node loss, while a longer grace period covers only clean deploys. A duplicate usage event needs a kill in the narrow gap between `record_usage` and the ack, and Billing can correct it; an uncapped failing job would loop, so the cap is required.\",\"reconstruction\":{\"problem\":\"A deploy sends SIGTERM and then SIGKILL after 20 s, short of the 60 s drain budget. Videos still running die, and `auto_ack=True` has already removed their messages from the broker. Separately, the future from `pool.submit` is discarded, so exceptions are never logged.\",\"what_breaks\":\"No thumbnail is written, no usage is recorded, the upload page shows its placeholder forever, and nothing logs an error or retries. Failed renders are silent too.\",\"fix\":\"Set `auto_ack=False` with prefetch equal to CONCURRENCY. Wrap the job to ack after `record_usage`, and on an exception log it and `basic_nack` to requeue, both via `add_callback_threadsafe`. Add a retry cap.\",\"cost\":\"One rerun per killed video. A kill between `record_usage` and the ack posts a second usage event. A retry cap is needed to stop always-failing jobs from looping.\"},\"undo_cost\":\"Revert `worker/consume.py`, which is cheap. Duplicate usage events already posted cannot be recalled and need a correction from Billing.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve manual acknowledgement, not the grace-period alternative. Include the retry cap in the same change, and ask Billing whether `meter.internal` dedupes on `ref`.\"}",
     "structured_output": {
-      "decision": "Approve the grace period change to 90s now. Approve late ack with prefetch only on condition that Billing confirms meter.internal dedupes on `ref` (or we add a dedupe guard). If Billing says it cannot dedupe, ship the grace period alone.",
-      "decision_reason": "The message shows the grace period (20s) is shorter than both the drain (60s) and video jobs (up to 70s), so raising it is safe and clearly needed. Late ack fixes the root cause but can double-bill, and the message says dedupe on meter.internal is unverified, so that part depends on Billing's answer.",
+      "decision": "Approve manual acknowledgement with prefetch set to CONCURRENCY, but it ships only with the retry cap in the same change. Also get Billing's answer on whether meter.internal dedupes on `ref`, without blocking the fix on it.",
+      "decision_reason": "Manual ack stops jobs being lost on deploys, crashes, OOM kills and node loss, while a longer grace period covers only clean deploys. A duplicate usage event needs a kill in the narrow gap between `record_usage` and the ack, and Billing can correct it; an uncapped failing job would loop, so the cap is required.",
       "reconstruction": {
-        "problem": "After a deploy, a few uploads get no thumbnail and no error. The worker acks every job on delivery (auto_ack=True, no prefetch limit), feeds a 4-thread pool, and keeps starting queued jobs after SIGTERM. The pod gets SIGKILL after 20s, while DRAIN_SECONDS is 60 and video jobs take 25 to 70s.",
-        "what_breaks": "Running jobs (u-88217, u-88218, u-88219, u-88221) and any jobs waiting in the pool queue are killed at 14:02:30. They never log 'job done' and no error is logged. RabbitMQ already considers them acked, so it will not redeliver them, and the upload page shows the placeholder forever. Crashes, OOM kills and node loss lose jobs the same way.",
-        "fix": "Preferred: set auto_ack=False, add basic_qos(prefetch_count=settings.CONCURRENCY), ack after handle returns via connection.add_callback_threadsafe with delivery_tag, nack with requeue on exception, and raise terminationGracePeriodSeconds from 20 to 90. Alternative: change only the grace period to 90 and keep auto_ack=True.",
-        "cost": "Late ack gives at-least-once delivery, so a job can run twice. A kill after record_usage but before the ack could bill an upload twice. put_thumbnail is idempotent because its key is fixed. Whether meter.internal dedupes on `ref` is not known, because Billing owns it. Grace-period-only costs one line and adds no double-billing risk, but still silently drops jobs on crash, OOM or node loss."
+        "problem": "A deploy sends SIGTERM and then SIGKILL after 20 s, short of the 60 s drain budget. Videos still running die, and `auto_ack=True` has already removed their messages from the broker. Separately, the future from `pool.submit` is discarded, so exceptions are never logged.",
+        "what_breaks": "No thumbnail is written, no usage is recorded, the upload page shows its placeholder forever, and nothing logs an error or retries. Failed renders are silent too.",
+        "fix": "Set `auto_ack=False` with prefetch equal to CONCURRENCY. Wrap the job to ack after `record_usage`, and on an exception log it and `basic_nack` to requeue, both via `add_callback_threadsafe`. Add a retry cap.",
+        "cost": "One rerun per killed video. A kill between `record_usage` and the ack posts a second usage event. A retry cap is needed to stop always-failing jobs from looping."
       },
-      "follow_up_questions": [
-        "Does meter.internal dedupe on `ref`, according to the Billing team?",
-        "If it does not dedupe, is double billing of an upload unacceptable, or could we add our own idempotency guard before record_usage?"
-      ],
-      "closing_answer": "I approve the 90s grace period now. I approve late ack with prefetch only once Billing confirms meter.internal dedupes on `ref`, or we add a dedupe guard before record_usage. If Billing says it cannot dedupe and double billing is unacceptable, ship only the grace period change. I ask Billing about the dedupe on `ref` first."
+      "undo_cost": "Revert `worker/consume.py`, which is cheap. Duplicate usage events already posted cannot be recalled and need a correction from Billing.",
+      "follow_up_questions": [],
+      "closing_answer": "I approve manual acknowledgement, not the grace-period alternative. Include the retry cap in the same change, and ask Billing whether `meter.internal` dedupes on `ref`."
     },
-    "ttft_ms": 7581,
+    "ttft_ms": 5417,
     "type": "result",
-    "duration_ms": 7599,
-    "uuid": "5608de82-6d78-412b-b616-6c0307cc678e",
-    "ttft_stream_ms": 1265,
-    "time_to_request_ms": 359,
-    "first_content_frame_ms": 1265,
+    "duration_ms": 5428,
+    "uuid": "37181ad8-7240-4979-92ef-66f18f6d88de",
+    "ttft_stream_ms": 1215,
+    "time_to_request_ms": 342,
+    "first_content_frame_ms": 1215,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 11475,
+  "duration_api_ms": 20511,
   "stop_reason": "end_turn",
-  "session_id": "42fc9f92-b061-439e-9f06-5f74397aeb5a",
-  "total_cost_usd": 0.0235641,
+  "session_id": "b20867bb-dbf2-4d4e-a782-a4b4d7396844",
+  "total_cost_usd": 0.00305162,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 1601,
-    "cache_read_input_tokens": 25381,
-    "output_tokens": 1461,
+    "cache_creation_input_tokens": 2443,
+    "cache_read_input_tokens": 33992,
+    "output_tokens": 4445,
     "output_tokens_details": {
-      "thinking_tokens": 399
+      "thinking_tokens": 3702
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 1601,
+      "ephemeral_1h_input_tokens": 2443,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 961,
-        "cache_read_input_tokens": 8862,
-        "cache_creation_input_tokens": 819,
+        "output_tokens": 3359,
+        "cache_read_input_tokens": 12378,
+        "cache_creation_input_tokens": 431,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 819
+          "ephemeral_1h_input_tokens": 431
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
+    "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 1461,
-      "cacheReadInputTokens": 25381,
-      "cacheCreationInputTokens": 1601,
+      "outputTokens": 4445,
+      "cacheReadInputTokens": 33992,
+      "cacheCreationInputTokens": 2443,
       "webSearchRequests": 0,
-      "costUSD": 0.0235641,
+      "costUSD": 0.00305162,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 399,
+      "thinkingTokens": 3702,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 1601,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 2443,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -85,17 +85,18 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 6,
+  "num_turns": 3,
   "subtype": "success",
   "api_error_status": null,
-  "result": "- **Today's key: correct.** `cache_key` in `edge/cache.py:5` returns `request.path` plus `request.query_string`, and nothing else.\n- **Safari 13 cause: correct.** It cannot decode WebP, and `img-edge` serves it the WebP bytes that Jonas Ek's Chrome request cached.\n- **Key with the fix: wrong.** The key gets the negotiated format (`avif`, `webp` or `orig`), not the whole `Accept` header.\n\nThe case is not \"one cache entry per `Accept` header\". `logs/accept-stats-2026-10.txt` shows 1,912 distinct `Accept` values in October. Keying on the raw header would split each image into up to 1,912 entries and the hit rate would collapse. The negotiated format has 3 values.\n\n**Timeline with the fix**, diverges at step 4.\n\n4. `img-edge` negotiates `avif`, `webp` or `orig` from the `Accept` header, then looks up the key. Safari 13 negotiates `orig`, so it misses the `webp` entry.\n5. `img-edge` renders `orig`, caches it under its own key, and Hanna Lind sees the image.\n\n**What changes**\n\n- `edge/cache.py` old behaviour: `cache_key(request)` returns path and query. New behaviour: `cache_key(request, image_format)` appends the format. `lookup` and `save` take `image_format` too.\n- `edge/handler.py` old behaviour: `serve_image` calls `lookup` at line 7, before `negotiate` at line 10. New behaviour: `serve_image` calls `negotiate` first and passes `image_format` to `lookup` and `save`. Without this reorder, the key has no format at lookup time and the bug stays.\n\n**Next step.** Petra changes `cache_key` and reorders `serve_image` as above.",
-  "ttft_ms": 1286,
+  "result": "- **Right: the key is the URL only.** `cache_key` in `edge/cache.py:5` returns the path plus the query string.\n- **Wrong: the fix does not add the `Accept` header.** It adds only the negotiated format: `avif`, `webp` or `orig`. The full header has 1,912 distinct values in `logs/accept-stats-2026-10.txt`, which would split the cache into thousands of entries.\n- **Partly right: the break comes from a shared entry.** Safari 13 gets the WebP bytes that Chrome cached first. It breaks because it cannot decode WebP.\n\nThe case is not that WebP stops working. Chrome still gets WebP after the fix.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `img-edge` negotiates `webp` for Jonas Ek and caches it with `webp` in the key.\n3. Hanna Lind opens the same page in Safari 13 at 08:05.\n4. `img-edge` negotiates `orig`, since Safari 13 cannot decode WebP. It finds no entry under `orig`.\n5. `img-edge` renders the original JPEG and caches it under `orig`. Hanna sees the image.\n\n**Decision.** Aelita takes the negotiated-format key. It is two-way: reverting `cache_key` undoes it. **Next step.** Aelita changes `cache_key` in `edge/cache.py`.",
+  "ttft_ms": 4500,
   "type": "result",
-  "duration_ms": 11787,
-  "uuid": "dbe8bb1b-e17f-498a-ac79-fe99bf5f098c",
-  "ttft_stream_ms": 957,
-  "time_to_request_ms": 280,
-  "first_content_frame_ms": 957,
+  "duration_ms": 21192,
+  "uuid": "fbaa7836-d34e-4cd4-b3bb-c66fa0764579",
+  "ttft_stream_ms": 1521,
+  "time_to_request_ms": 643,
+  "first_content_frame_ms": 1521,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

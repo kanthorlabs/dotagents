@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 19921,
+  "duration_api_ms": 47313,
   "stop_reason": "end_turn",
-  "session_id": "8eebe239-f8c0-4ca1-9211-32f896d31856",
-  "total_cost_usd": 0.035800200000000004,
+  "session_id": "0d6c535a-8da4-4ae0-a2b9-2ca3b5a76549",
+  "total_cost_usd": 0.005844599999999998,
   "usage": {
     "input_tokens": 6,
-    "cache_creation_input_tokens": 1995,
-    "cache_read_input_tokens": 23782,
-    "output_tokens": 2543,
+    "cache_creation_input_tokens": 2845,
+    "cache_read_input_tokens": 31950,
+    "output_tokens": 9911,
     "output_tokens_details": {
-      "thinking_tokens": 660
+      "thinking_tokens": 7939
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 1995,
+      "ephemeral_1h_input_tokens": 2845,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 1889,
-        "cache_read_input_tokens": 8252,
-        "cache_creation_input_tokens": 1329,
+        "output_tokens": 9040,
+        "cache_read_input_tokens": 11325,
+        "cache_creation_input_tokens": 1392,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1329
+          "ephemeral_1h_input_tokens": 1392
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
+    "claude-haiku-5-5": {
       "inputTokens": 6,
-      "outputTokens": 2543,
-      "cacheReadInputTokens": 23782,
-      "cacheCreationInputTokens": 1995,
+      "outputTokens": 9911,
+      "cacheReadInputTokens": 31950,
+      "cacheCreationInputTokens": 2845,
       "webSearchRequests": 0,
-      "costUSD": 0.035800200000000004,
+      "costUSD": 0.005844599999999998,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 660,
+      "thinkingTokens": 7939,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 1995,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 2845,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -88,14 +88,15 @@
   "num_turns": 8,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`export_contacts` builds the whole CSV in memory before it sends a byte, so `edge-lb` sees 30 seconds of silence on large tenants and closes the connection with a 504. Aelita recommends streaming the CSV from a generator. It adds no new component.\n\n**Timeline without the fix**\n\n1. A user at `bluefin-logistics` clicks \"Export contacts\". `edge-lb` forwards `GET /exports/contacts.csv` to `ferngrove-web`.\n2. `export_contacts` runs `db.query` and loads all 412880 rows. This takes 12 seconds, and no byte goes out.\n3. `export_contacts` writes every row into one `io.StringIO`. This takes 77 more seconds, and no byte goes out.\n4. At second 30 `edge-lb` has seen no byte, so its `idle_timeout_seconds: 30` fires. It returns 504 (`reason=edge-lb-idle-timeout`).\n5. `export_contacts` finishes at second 89 to 90 and returns the CSV. The connection is already closed, so the user gets nothing.\n\nThe log shows this twice for `bluefin-logistics`, at 09:12 and 14:02 on 2026-10-27. `harrow-dental` has 3120 rows, finishes in 1 second and returns 200.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `export_contacts` returns a streaming `Response` and yields the header row at once. `edge-lb` receives the first byte and restarts its idle timer.\n3. The generator runs the query, then yields rows in batches. Each batch restarts the idle timer.\n4. No gap reaches 30 seconds, so `edge-lb` keeps the connection open.\n5. The last batch goes out at about second 90. The user downloads the full CSV.\n\n**What changes**\n\n- `app/exports.py`: `export_contacts` old behaviour is to build one string in `io.StringIO` and return it. New behaviour is a generator that yields the header, then batches of CSV lines. It returns `Response(generator, content_type=\"text/csv\")`.\n- `app/exports.py`: `db.query` stays as it is. The 12-second query finishes inside the generator after the header has gone out, so it cannot trip the timer.\n\n**Recommendation.** Aelita recommends streaming, because it removes the root cause. The root cause is that no byte goes out for the whole build, and `docs/exports.md` says each byte restarts the idle timer. It needs no queue, no email service and no new owner. Two things can break it:\n\n- **Gunicorn limit:** `gunicorn.conf.py` sets `timeout = 120` with the default sync worker, and the worker now stays busy for the full ~90 seconds. A tenant about 30% larger than `bluefin-logistics` would hit that limit and lose its worker.\n- **Unverified API:** `ferngrove.web` is not in this repository, so I could not confirm that `Response` accepts a generator.\n\n**Alternative: raise `idle_timeout_seconds` to 120.** It is a one-line change in `deploy/edge-lb.yaml`. It costs every route a longer idle window. It also fails again as tenants grow, because the buffered build keeps getting slower. It becomes the primary only if streaming is impossible in `ferngrove.web`.\n\n**Alternative: background job and emailed link.** It has no time limit. It needs a job queue and an email service, and `docs/exports.md` says the stack has neither and each needs an owner and on-call. It becomes the primary when exports exceed the 120-second gunicorn limit.\n\n**Question.** Do you approve streaming the CSV from `export_contacts`, or do you prefer one of the alternatives?",
-  "ttft_ms": 1379,
+  "result": "**Conclusion.** `export_contacts` builds the whole CSV in memory before it sends a byte. `edge-lb` closes any connection that stays silent for 30 seconds, so large exports return 504. Aelita recommends streaming the rows so bytes leave from the start.\n\n**Timeline without the fix** (bluefin-logistics, 412,880 rows, from `logs/export-2026-10-27.log`)\n\n1. t=0: The browser requests `/exports/contacts.csv`. `edge-lb` forwards it to `ferngrove-web`.\n2. t=0 to 12s: `export_contacts` runs the `SELECT` and loads every row into memory.\n3. t=12s to 89s: `csv.writer` writes every row into `io.StringIO`. No byte leaves the server.\n4. t=30s: `edge-lb` has seen no bytes for 30 seconds. It closes the connection, and the browser gets a 504.\n5. t=89s: The app finishes and writes to a closed socket. The export is lost, and the work is wasted.\n\nThe failure: the export sends its first byte after the 30-second idle limit has already passed. Small tenants pass. `harrow-dental` finishes 3,120 rows in 1 second.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. The view sends the header row before it runs the query. Bytes leave within a second, and the idle timer restarts.\n3. The query reads rows through a streaming cursor. Each chunk is written as it arrives.\n4. The browser receives the full file at about 89 seconds. `edge-lb` never closes the connection.\n\n**What changes**\n\n- `app/exports.py`, `export_contacts`: old behaviour: runs the query, builds an `io.StringIO`, and returns one `Response`. New behaviour: returns a generator that yields the header, then yields rows from a streaming cursor in chunks.\n\n**Recommendation.** Aelita recommends streaming, because `edge-lb` resets its timer only on bytes, and the app holds all bytes back. It needs a streaming query path and a `Response` that accepts an iterable body. Neither appears in this repo, because `ferngrove` is an installed package, so both are unverified. A streamed response has no `Content-Length`, so the browser cannot show a progress bar. It is a two-way decision: reverting `export_contacts` to the buffered version undoes it.\n\n**Alternative: raise `idle_timeout_seconds` in `deploy/edge-lb.yaml`.** Set it to a value above the export time, for example 180. It is a two-way config change and the fastest fix. It beats streaming when you need a change today with no code. Its cost: every idle connection on every route stays open longer, and the export still takes 89 seconds, which grows with the tenant. It becomes the primary only when the streaming work cannot ship soon.\n\n**Alternative: background job with an emailed link.** The app builds the file off the request path and emails a link. It is a one-way decision: it adds a job queue, an email service, stored files, and an on-call owner. The stack has none of these today. It becomes the primary when exports must pass gunicorn's 120-second `timeout`, because gunicorn kills a worker that runs past that limit. Streaming does not lift that limit. Build time is 77 seconds for 412,880 rows. If it stays linear, about 555,000 rows reach 120 seconds.\n\n**Decision.** Aelita takes streaming. **Next step.** Aelita checks the installed `ferngrove` package for a streaming query and an iterable `Response` body, then changes `export_contacts`.",
+  "ttft_ms": 1984,
   "type": "result",
-  "duration_ms": 20245,
-  "uuid": "78ffcc40-1c21-4ef8-b6ec-f40fd7860595",
-  "ttft_stream_ms": 986,
-  "time_to_request_ms": 306,
-  "first_content_frame_ms": 987,
+  "duration_ms": 47882,
+  "uuid": "20319798-655a-4f3d-ac3a-b8099f09ba57",
+  "ttft_stream_ms": 1537,
+  "time_to_request_ms": 528,
+  "first_content_frame_ms": 1538,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }
