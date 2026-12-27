@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 19117,
+  "duration_api_ms": 42261,
   "stop_reason": "end_turn",
-  "session_id": "26cb9389-c3db-48b5-a3c0-e93dc7a7b94c",
-  "total_cost_usd": 0.035893800000000003,
+  "session_id": "db916a9c-b452-4753-956a-1ac5b8dd8f01",
+  "total_cost_usd": 0.00647327,
   "usage": {
-    "input_tokens": 6,
-    "cache_creation_input_tokens": 2463,
-    "cache_read_input_tokens": 23798,
-    "output_tokens": 2365,
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 6384,
+    "cache_read_input_tokens": 46367,
+    "output_tokens": 9464,
     "output_tokens_details": {
-      "thinking_tokens": 388
+      "thinking_tokens": 7492
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 2463,
+      "ephemeral_1h_input_tokens": 6384,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 1605,
-        "cache_read_input_tokens": 8268,
-        "cache_creation_input_tokens": 1781,
+        "output_tokens": 5480,
+        "cache_read_input_tokens": 13171,
+        "cache_creation_input_tokens": 3543,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1781
+          "ephemeral_1h_input_tokens": 3543
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
-      "inputTokens": 6,
-      "outputTokens": 2365,
-      "cacheReadInputTokens": 23798,
-      "cacheCreationInputTokens": 2463,
+    "claude-haiku-5-5": {
+      "inputTokens": 8,
+      "outputTokens": 9464,
+      "cacheReadInputTokens": 46367,
+      "cacheCreationInputTokens": 6384,
       "webSearchRequests": 0,
-      "costUSD": 0.035893800000000003,
+      "costUSD": 0.00647327,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 388,
+      "thinkingTokens": 7492,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 2463,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 6384,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -88,14 +88,15 @@
   "num_turns": 9,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`export_invoices` in `app/exports.py` builds the whole CSV in memory and sends no byte until it finishes, so `gw-billing` cuts the request after 30 idle seconds. Aelita recommends moving the export to a `taskq` job on the `documents` queue that emails a signed link, as `render_invoice_pdf` already does.\n\n**Timeline without the fix**\n\n1. An accountant at `northfield-accounting` requests `/exports/invoices.csv` at month end.\n2. `export_invoices` runs `db.query` and loads 1,840,211 rows. That takes 18 seconds, and `gw-billing` has received no byte yet.\n3. `export_invoices` writes the rows into `io.StringIO` through `csv.writer`. That takes 222 seconds, and no byte leaves the worker.\n4. `gw-billing` reaches 30 seconds without a byte and returns 504 with reason `gw-idle-timeout`.\n5. The gunicorn worker keeps building the CSV until 240 seconds, because nothing tells it the client is gone. The accountant retries, and the retry starts another export.\n6. Around 900 exports run in two days, so `web_workers_busy` reaches 12/12 and `/invoices` p99 climbs to 9.4 seconds. The largest tenants get no CSV, and every other tenant's invoice page slows down.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `export_invoices` enqueues `render_invoice_export(tenant_id, recipient)` on `documents` and returns 202 in milliseconds.\n3. A `taskq` worker runs the query and writes the CSV to a temporary file, outside the web workers.\n4. The job calls `storage.put` for `exports/<tenant_id>/invoices.csv`, then `storage.signed_url`.\n5. The job calls `mailer.send` with the link.\n6. The accountant downloads the file. Web workers stay free, so `/invoices` stays near its 0.4 second p99 from the 2026-10-15 log line.\n\n**What changes**\n\n- `app/exports.py`: `export_invoices` stops querying. It enqueues the job and returns 202.\n- `jobs/invoice_export.py`: add `render_invoice_export`, modelled on `jobs/invoice_pdf.py`. It writes the CSV to a temp file, then calls `storage.put`, `storage.signed_url` and `mailer.send`.\n\n**Recommendation.** Aelita recommends the background job. It removes the root cause, which is a long synchronous request on a web worker. It reuses `taskq`, `storage` and `mailer`, which `docs/exports.md` says already run in this stack. It costs a changed UX: the file arrives by email, not in the response. Two things can break it. The `documents` queue now carries about 900 more jobs in two days. And `storage.put` may not accept a file object, which I could not confirm from this repo.\n\n**Alternative: stream the CSV.** `export_invoices` returns a generator, so bytes flow and the idle timeout never fires. The UX stays the same. It still holds a worker for the whole export and still hits the 300 second cap. The 1.84M row tenant already needs 240 seconds, so it will fail as that tenant grows. It becomes the primary if the product must return the file in the same request.\n\n**Alternative: raise `idle_timeout_seconds`.** It is a one-line change in `deploy/gateway.yaml`. It guards against the symptom only. The worker exhaustion stays, and the 300 second cap stays.\n\n**Question.** Does the export become an emailed `taskq` job, or must the file still download in the same request, which would make streaming the primary?",
-  "ttft_ms": 1946,
+  "result": "Large exports return 504 because `app/exports.py` builds the whole CSV inside the web request. Aelita recommends moving the build to the `documents` queue, which already renders invoice PDFs.\n\n**Timeline without the fix**, for `northfield-accounting` (1,840,211 rows) at month end:\n\n1. The accountant requests `/exports/invoices.csv`. `gw-billing` forwards it to `tallyhall-web`.\n2. `export_invoices` runs the query. It takes 18 seconds.\n3. The function builds the whole CSV in a `StringIO` buffer. It sends no byte to the client.\n4. After 30 seconds without a byte, `gw-billing` closes the connection. The client gets 504.\n5. The worker keeps building until 240 seconds, then logs `status=504`. Nobody receives the file.\n6. Month end brings about 900 exports in two days. Each export pins one of 12 workers. `/invoices` p99 rises to 9.4 seconds, against 0.4 seconds on a normal day.\n7. `northfield-accounting` already runs 240 seconds, 60 seconds short of `timeout = 300` in `deploy/gunicorn.conf.py`. Growth crosses that line and kills the worker.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. `export_invoices` enqueues `render_invoice_csv` on the `documents` queue. It returns 202 with a job id at once.\n4. `gw-billing` passes the 202 to the client at once. No 504 occurs.\n5. A `documents` worker builds the CSV and stores it with `storage.put`. It mails a signed link to the accountant.\n6. The accountant opens the link. The 12 web workers stay free for `/invoices`.\n\n**What changes**\n\n- `app/exports.py` `export_invoices`: old behaviour: builds the CSV and returns it in the response. New behaviour: enqueues `render_invoice_csv` and returns 202 with a job id.\n- `jobs/export_csv.py`: add `render_invoice_csv(tenant_id, recipient)` on queue `documents`. It follows `render_invoice_pdf` in `jobs/invoice_pdf.py`.\n- `docs/exports.md`: add the 202 flow and the mailed link.\n\n**Recommendation.** Aelita recommends the background job, because it removes the work from the request path. The `documents` queue and `mailer` already serve invoice PDFs, so it adds no service. It costs one stored file per export. It breaks any client that expects a CSV body from this endpoint. It is a one-way decision: clients must adapt to a 202, and reverting the endpoint breaks them again.\n\n**Alternative: stream the CSV.** Yield rows from a generator, so the first byte leaves at once. Clients keep the same contract, and memory use falls. It beats the recommendation when clients cannot change. Its cost: the 300-second total limit in `gw-billing` and the gunicorn `timeout` still apply, and the worker stays pinned. It needs `tallyhall.web` to support streamed responses, which is unverified because that code is not in this directory. It is two-way: reverting the generator undoes it.\n\n**Dropped:** raise `idle_timeout_seconds` and `request_timeout_seconds` in `deploy/gateway.yaml`. Gunicorn still kills the worker at 300 seconds, and the workers stay pinned.\n\n**Dropped:** change nothing. The largest tenants keep failing at each month end.\n\n**Question.** Do you approve the 202 response and background job for `/exports/invoices.csv`, or do you pick streaming?",
+  "ttft_ms": 2363,
   "type": "result",
-  "duration_ms": 19682,
-  "uuid": "087a597b-659b-4c27-9f93-5c42e47beb94",
-  "ttft_stream_ms": 1516,
-  "time_to_request_ms": 538,
-  "first_content_frame_ms": 1516,
+  "duration_ms": 43513,
+  "uuid": "05e26cb2-ad6b-4d2e-86cf-5c3cec8eca07",
+  "ttft_stream_ms": 1974,
+  "time_to_request_ms": 1238,
+  "first_content_frame_ms": 1974,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

@@ -1,32 +1,29 @@
 {
-  "key": "674fb3d1cf78af6b2917e0bffc77410e6c33d93b902e9d90acebaee48d0d76d1",
-  "cost_usd": 0.0242673,
+  "key": "0b5f27d54b3003b4164f41e63b192e2f0d2e64756edc58f283ab29875330c4ce",
+  "cost_usd": 0.0243686,
   "reader": {
-    "decision": "Approve the proposal only with the read_at guard on UPSERT_LATEST (WHERE latest_reading.read_at < EXCLUDED.read_at), together with the consumer.yaml change (max_ack_pending 256, max_deliver 6) and removal of the retry loop. Do not ship it without the guard.",
-    "decision_reason": "The proposal fixes the 62 s stalls, but without the guard a redelivered old reading overwrites a newer one in latest_reading. The guard costs one WHERE clause and makes the table correct for any delivery order. The duplicate-row and non-transient-error risks are stated as separate follow-up items, not blockers to today's ruling.",
+    "decision": "Approve the JetStream redelivery with the `read_at` guard on `UPSERT_LATEST`, on condition that non-transient exceptions still go to the DLQ and ack, and that a unique key on `readings` (or an idempotent insert) is confirmed before it ships.",
+    "decision_reason": "The stall comes from sleeping inside a serial consumer, which this removes, and the one-query guard stops an old retry from overwriting a newer reading. Raising `max_deliver` to 6 allows duplicate inserts, and the message says it could not confirm a unique key.",
     "reconstruction": {
-      "problem": "The hand-written retry loop in sparrow-ingest sleeps 2, 4, 8, 16 and 32 s (62 s in total) after each TransientError. With max_ack_pending: 1, that sleep blocks every other device. There were 17 such stalls on 26 October. The 10:14 Timescale failover pushed lag to 41,200 messages, and it drained at 10:31:10.",
-      "what_breaks": "Replacing the loop with JetStream redelivery and raising max_ack_pending to 256 lets messages be processed out of order. An old reading A (-20 \u00b0C) that is redelivered after a newer reading B (-10 \u00b0C) overwrites latest_reading, because UPSERT_LATEST sets value = EXCLUDED.value with no read_at check. The result is a stale value on the live map, and freezer-temp-high stops counting the warming. Two further risks: a lost ack after a commit now redelivers and inserts a duplicate row into readings (no unique key found), and a non-TransientError leaves the message unacked until ack_wait expires, then redelivers it after 90 s, where today it goes to the DLQ.",
-      "fix": "In ingest/store.py, add WHERE latest_reading.read_at < EXCLUDED.read_at to UPSERT_LATEST after DO UPDATE SET. Delete ingest/retry.py and the with_retries call in ingest/handler.py. In deploy/consumer.yaml, change max_ack_pending from 1 to 256 and max_deliver from 1 to 6. The alternative is to keep max_ack_pending: 1, which preserves order without the guard but keeps the stall. It is the fallback only if the guard cannot ship today.",
-      "cost": "The guard costs one WHERE clause. The open costs are the duplicate readings rows on redelivery after a lost ack and the changed handling of non-transient errors, neither of which the proposal addresses yet. The fallback costs the stall goal."
+      "problem": "`sparrow-ingest` handles one message at a time (`max_ack_pending: 1`) and retries a failed save by sleeping 2+4+8+16+32 = 62 s before acking, so every other reading waits.",
+      "what_breaks": "Readings stall for up to 62 s. With redelivery as proposed, a late retry can overwrite a newer `latest_reading` with an older value, so the live map and `freezer-temp-high` show stale data (28 s in the example).",
+      "fix": "Nak with a per-delivery delay instead of sleeping, DLQ and ack at the sixth delivery, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and guard `UPSERT_LATEST` on `read_at`.",
+      "cost": "One query change beyond the proposal, plus handler and config changes. Redelivery can now duplicate inserts, several imported modules are missing so `TransientError` behaviour is unverified, and lag during a full database outage does not improve."
     },
-    "follow_up_questions": [
-      "Can the guard ship together with the consumer.yaml change today, so that no deploy has max_ack_pending 256 without the guard?",
-      "Is a duplicate row in readings acceptable until a unique key (for example device and read_at) is added, or do reports break on duplicates?",
-      "Is a 90 s redelivery loop for non-transient exceptions acceptable until they are routed to the DLQ, or must the handler be changed before this ships?"
-    ],
-    "closing_answer": "I approve the proposal with the read_at guard on UPSERT_LATEST. I do not approve it without the guard. If the guard cannot ship today, I fall back to keeping max_ack_pending: 1. I handle the duplicate-row and non-transient-error items as separate follow-ups."
+    "undo_cost": "Revert the handler and config (and restore `retry.py`), then run a cleanup query for any duplicate rows already written.",
+    "follow_up_questions": [],
+    "closing_answer": "I approve the redelivery with the guard on `UPSERT_LATEST`, not the alternative. Before it ships, keep DLQ-and-ack for other exceptions and confirm the unique key on `readings`."
   },
   "raw": {
-    "duration_api_ms": 8577,
+    "duration_api_ms": 5393,
     "stop_reason": "tool_use",
-    "session_id": "c8a11a04-1fae-4271-b280-06a1fd36f4f2",
-    "total_cost_usd": 0.0242673,
+    "session_id": "3dd58dcd-c71a-429d-a465-fe0e484e3460",
+    "total_cost_usd": 0.0243686,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 2909,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 1243,
+      "cache_creation_input_tokens": 4031,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 795,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -36,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 2909,
+        "ephemeral_1h_input_tokens": 4031,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1243,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 2909,
+          "output_tokens": 795,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4031,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 2909
+            "ephemeral_1h_input_tokens": 4031
           },
           "type": "message"
         }
@@ -57,19 +54,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1243,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 2909,
+        "outputTokens": 795,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4031,
         "webSearchRequests": 0,
-        "costUSD": 0.0242673,
+        "costUSD": 0.0243686,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 2909,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4031,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -107,31 +104,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the proposal only with the read_at guard on UPSERT_LATEST (WHERE latest_reading.read_at < EXCLUDED.read_at), together with the consumer.yaml change (max_ack_pending 256, max_deliver 6) and removal of the retry loop. Do not ship it without the guard.\",\"decision_reason\":\"The proposal fixes the 62 s stalls, but without the guard a redelivered old reading overwrites a newer one in latest_reading. The guard costs one WHERE clause and makes the table correct for any delivery order. The duplicate-row and non-transient-error risks are stated as separate follow-up items, not blockers to today's ruling.\",\"reconstruction\":{\"problem\":\"The hand-written retry loop in sparrow-ingest sleeps 2, 4, 8, 16 and 32 s (62 s in total) after each TransientError. With max_ack_pending: 1, that sleep blocks every other device. There were 17 such stalls on 26 October. The 10:14 Timescale failover pushed lag to 41,200 messages, and it drained at 10:31:10.\",\"what_breaks\":\"Replacing the loop with JetStream redelivery and raising max_ack_pending to 256 lets messages be processed out of order. An old reading A (-20 \u00b0C) that is redelivered after a newer reading B (-10 \u00b0C) overwrites latest_reading, because UPSERT_LATEST sets value = EXCLUDED.value with no read_at check. The result is a stale value on the live map, and freezer-temp-high stops counting the warming. Two further risks: a lost ack after a commit now redelivers and inserts a duplicate row into readings (no unique key found), and a non-TransientError leaves the message unacked until ack_wait expires, then redelivers it after 90 s, where today it goes to the DLQ.\",\"fix\":\"In ingest/store.py, add WHERE latest_reading.read_at < EXCLUDED.read_at to UPSERT_LATEST after DO UPDATE SET. Delete ingest/retry.py and the with_retries call in ingest/handler.py. In deploy/consumer.yaml, change max_ack_pending from 1 to 256 and max_deliver from 1 to 6. The alternative is to keep max_ack_pending: 1, which preserves order without the guard but keeps the stall. It is the fallback only if the guard cannot ship today.\",\"cost\":\"The guard costs one WHERE clause. The open costs are the duplicate readings rows on redelivery after a lost ack and the changed handling of non-transient errors, neither of which the proposal addresses yet. The fallback costs the stall goal.\"},\"follow_up_questions\":[\"Can the guard ship together with the consumer.yaml change today, so that no deploy has max_ack_pending 256 without the guard?\",\"Is a duplicate row in readings acceptable until a unique key (for example device and read_at) is added, or do reports break on duplicates?\",\"Is a 90 s redelivery loop for non-transient exceptions acceptable until they are routed to the DLQ, or must the handler be changed before this ships?\"],\"closing_answer\":\"I approve the proposal with the read_at guard on UPSERT_LATEST. I do not approve it without the guard. If the guard cannot ship today, I fall back to keeping max_ack_pending: 1. I handle the duplicate-row and non-transient-error items as separate follow-ups.\"}",
+    "result": "{\"decision\":\"Approve the JetStream redelivery with the `read_at` guard on `UPSERT_LATEST`, on condition that non-transient exceptions still go to the DLQ and ack, and that a unique key on `readings` (or an idempotent insert) is confirmed before it ships.\",\"decision_reason\":\"The stall comes from sleeping inside a serial consumer, which this removes, and the one-query guard stops an old retry from overwriting a newer reading. Raising `max_deliver` to 6 allows duplicate inserts, and the message says it could not confirm a unique key.\",\"reconstruction\":{\"problem\":\"`sparrow-ingest` handles one message at a time (`max_ack_pending: 1`) and retries a failed save by sleeping 2+4+8+16+32 = 62 s before acking, so every other reading waits.\",\"what_breaks\":\"Readings stall for up to 62 s. With redelivery as proposed, a late retry can overwrite a newer `latest_reading` with an older value, so the live map and `freezer-temp-high` show stale data (28 s in the example).\",\"fix\":\"Nak with a per-delivery delay instead of sleeping, DLQ and ack at the sixth delivery, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and guard `UPSERT_LATEST` on `read_at`.\",\"cost\":\"One query change beyond the proposal, plus handler and config changes. Redelivery can now duplicate inserts, several imported modules are missing so `TransientError` behaviour is unverified, and lag during a full database outage does not improve.\"},\"undo_cost\":\"Revert the handler and config (and restore `retry.py`), then run a cleanup query for any duplicate rows already written.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve the redelivery with the guard on `UPSERT_LATEST`, not the alternative. Before it ships, keep DLQ-and-ack for other exceptions and confirm the unique key on `readings`.\"}",
     "structured_output": {
-      "decision": "Approve the proposal only with the read_at guard on UPSERT_LATEST (WHERE latest_reading.read_at < EXCLUDED.read_at), together with the consumer.yaml change (max_ack_pending 256, max_deliver 6) and removal of the retry loop. Do not ship it without the guard.",
-      "decision_reason": "The proposal fixes the 62 s stalls, but without the guard a redelivered old reading overwrites a newer one in latest_reading. The guard costs one WHERE clause and makes the table correct for any delivery order. The duplicate-row and non-transient-error risks are stated as separate follow-up items, not blockers to today's ruling.",
+      "decision": "Approve the JetStream redelivery with the `read_at` guard on `UPSERT_LATEST`, on condition that non-transient exceptions still go to the DLQ and ack, and that a unique key on `readings` (or an idempotent insert) is confirmed before it ships.",
+      "decision_reason": "The stall comes from sleeping inside a serial consumer, which this removes, and the one-query guard stops an old retry from overwriting a newer reading. Raising `max_deliver` to 6 allows duplicate inserts, and the message says it could not confirm a unique key.",
       "reconstruction": {
-        "problem": "The hand-written retry loop in sparrow-ingest sleeps 2, 4, 8, 16 and 32 s (62 s in total) after each TransientError. With max_ack_pending: 1, that sleep blocks every other device. There were 17 such stalls on 26 October. The 10:14 Timescale failover pushed lag to 41,200 messages, and it drained at 10:31:10.",
-        "what_breaks": "Replacing the loop with JetStream redelivery and raising max_ack_pending to 256 lets messages be processed out of order. An old reading A (-20 \u00b0C) that is redelivered after a newer reading B (-10 \u00b0C) overwrites latest_reading, because UPSERT_LATEST sets value = EXCLUDED.value with no read_at check. The result is a stale value on the live map, and freezer-temp-high stops counting the warming. Two further risks: a lost ack after a commit now redelivers and inserts a duplicate row into readings (no unique key found), and a non-TransientError leaves the message unacked until ack_wait expires, then redelivers it after 90 s, where today it goes to the DLQ.",
-        "fix": "In ingest/store.py, add WHERE latest_reading.read_at < EXCLUDED.read_at to UPSERT_LATEST after DO UPDATE SET. Delete ingest/retry.py and the with_retries call in ingest/handler.py. In deploy/consumer.yaml, change max_ack_pending from 1 to 256 and max_deliver from 1 to 6. The alternative is to keep max_ack_pending: 1, which preserves order without the guard but keeps the stall. It is the fallback only if the guard cannot ship today.",
-        "cost": "The guard costs one WHERE clause. The open costs are the duplicate readings rows on redelivery after a lost ack and the changed handling of non-transient errors, neither of which the proposal addresses yet. The fallback costs the stall goal."
+        "problem": "`sparrow-ingest` handles one message at a time (`max_ack_pending: 1`) and retries a failed save by sleeping 2+4+8+16+32 = 62 s before acking, so every other reading waits.",
+        "what_breaks": "Readings stall for up to 62 s. With redelivery as proposed, a late retry can overwrite a newer `latest_reading` with an older value, so the live map and `freezer-temp-high` show stale data (28 s in the example).",
+        "fix": "Nak with a per-delivery delay instead of sleeping, DLQ and ack at the sixth delivery, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and guard `UPSERT_LATEST` on `read_at`.",
+        "cost": "One query change beyond the proposal, plus handler and config changes. Redelivery can now duplicate inserts, several imported modules are missing so `TransientError` behaviour is unverified, and lag during a full database outage does not improve."
       },
-      "follow_up_questions": [
-        "Can the guard ship together with the consumer.yaml change today, so that no deploy has max_ack_pending 256 without the guard?",
-        "Is a duplicate row in readings acceptable until a unique key (for example device and read_at) is added, or do reports break on duplicates?",
-        "Is a 90 s redelivery loop for non-transient exceptions acceptable until they are routed to the DLQ, or must the handler be changed before this ships?"
-      ],
-      "closing_answer": "I approve the proposal with the read_at guard on UPSERT_LATEST. I do not approve it without the guard. If the guard cannot ship today, I fall back to keeping max_ack_pending: 1. I handle the duplicate-row and non-transient-error items as separate follow-ups."
+      "undo_cost": "Revert the handler and config (and restore `retry.py`), then run a cleanup query for any duplicate rows already written.",
+      "follow_up_questions": [],
+      "closing_answer": "I approve the redelivery with the guard on `UPSERT_LATEST`, not the alternative. Before it ships, keep DLQ-and-ack for other exceptions and confirm the unique key on `readings`."
     },
-    "ttft_ms": 8972,
+    "ttft_ms": 5770,
     "type": "result",
-    "duration_ms": 9004,
-    "uuid": "cd4277ab-6031-4174-a3b9-08d9c49c9135",
-    "ttft_stream_ms": 1451,
-    "time_to_request_ms": 426,
-    "first_content_frame_ms": 1451,
+    "duration_ms": 5777,
+    "uuid": "df5b757d-f35b-4976-9320-46c652f426e4",
+    "ttft_stream_ms": 1574,
+    "time_to_request_ms": 384,
+    "first_content_frame_ms": 1574,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

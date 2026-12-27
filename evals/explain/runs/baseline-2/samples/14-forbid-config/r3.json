@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 13545,
+  "duration_api_ms": 41883,
   "stop_reason": "end_turn",
-  "session_id": "88a92d05-d2aa-4bb9-9d19-436b9506e71d",
-  "total_cost_usd": 0.0280117,
+  "session_id": "7d0cc14f-669b-4162-9d26-2dcdd1c3ff61",
+  "total_cost_usd": 0.006033940000000001,
   "usage": {
-    "input_tokens": 6,
-    "cache_creation_input_tokens": 1942,
-    "cache_read_input_tokens": 24217,
-    "output_tokens": 1781,
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 5022,
+    "cache_read_input_tokens": 46074,
+    "output_tokens": 9136,
     "output_tokens_details": {
-      "thinking_tokens": 0
+      "thinking_tokens": 7438
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 1942,
+      "ephemeral_1h_input_tokens": 5022,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 1094,
-        "cache_read_input_tokens": 8620,
-        "cache_creation_input_tokens": 942,
+        "output_tokens": 5998,
+        "cache_read_input_tokens": 12738,
+        "cache_creation_input_tokens": 2648,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 942
+          "ephemeral_1h_input_tokens": 2648
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
-      "inputTokens": 6,
-      "outputTokens": 1781,
-      "cacheReadInputTokens": 24217,
-      "cacheCreationInputTokens": 1942,
+    "claude-haiku-5-5": {
+      "inputTokens": 8,
+      "outputTokens": 9136,
+      "cacheReadInputTokens": 46074,
+      "cacheCreationInputTokens": 5022,
       "webSearchRequests": 0,
-      "costUSD": 0.0280117,
+      "costUSD": 0.006033940000000001,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 0,
+      "thinkingTokens": 7438,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 1942,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 5022,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -85,17 +85,18 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 7,
+  "num_turns": 8,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`purge-worker` deletes in-progress uploads for `acme-labs` because `validate` accepts `retention_days: 0`, but `docs/retention.md` supports only 1 to 3650. Aelita recommends that `validate` rejects values below 1. That matches the documented contract.\n\n**Existing behaviour**\n\n1. `TenantConfig.validate` in `config/schema.py:10` rejects only values below 0, so 0 passes.\n2. `purge_tenant` in `purge/worker.py:5` computes `cutoff = now - timedelta(days=0)`, which is now.\n3. `purge_tenant` deletes every upload with `created_at < cutoff` (line 7).\n4. The worker never checks whether an upload has finished. `created_at` is the start time.\n\n**Timeline without the fix**\n\n1. Tenant `acme-labs` sets `retention_days: 0` in `tenants/acme-labs.yaml`.\n2. `validate` accepts it, because 0 is not below 0.\n3. A user starts a multipart upload at 10:00. It can run for up to 6 hours.\n4. `purge-worker` runs at 10:15. The cutoff is 10:15.\n5. The upload has `created_at` 10:00, which is before the cutoff, so `purge-worker` calls `store.delete`.\n6. The upload is deleted while still in progress. The user loses data mid-transfer.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `validate` raises `ValueError(\"retention_days must be >= 1\")`. The tenant config does not load.\n3. The owner of `acme-labs` sees the error and removes the setting or picks 1 or more. Per the docs, a tenant that wants no retention deletes through the API.\n4. With `retention_days: 1`, the 10:15 run uses a cutoff of yesterday 10:15, so the upload survives.\n\n**What changes**\n\n- `config/schema.py` old behaviour: `validate` raises when `retention_days < 0`. New behaviour: `validate` raises when `retention_days < 1`, with the message `retention_days must be >= 1`.\n- `tenants/acme-labs.yaml` old value: `retention_days: 0`. New value: `retention_days: 1`, or the tenant deletes through the API.\n\n**Recommendation.** Aelita recommends the stricter validation. It removes the root cause, a config value outside the documented range, and it adds no new mechanism. It can break any other tenant file that already uses 0. The search found only `acme-labs`. One gap remains: `validate` has no upper bound, so 3650 is still unenforced. A value of 1 also does not protect an upload that runs longer than the retention, but the 6-hour limit makes that impossible.\n\n**Alternative: skip in-progress uploads in `purge_tenant`.** The worker would delete only uploads that are complete. It beats the recommendation when 0 must stay valid, for example when a tenant needs fast deletion of finished uploads. It costs a status field on uploads. I found no such field in this repository, so `store` would need one. It becomes the primary if the docs change to allow 0.\n\n**Question.** Does Aelita change `validate` to reject values below 1 and set `acme-labs` to 1, or do you want 0 to stay valid with a worker guard for in-progress uploads?",
-  "ttft_ms": 2713,
+  "result": "`retention_days: 0` makes the purge cutoff equal to the current time, so `purge_tenant` deletes every upload, including multipart uploads still in progress. Aelita recommends rejecting values below 1 in `validate()`.\n\n**Timeline without the fix**\n\n1. An operator sets `retention_days: 0` in `tenants/acme-labs.yaml`.\n2. `TenantConfig.validate()` in `config/schema.py` accepts it, because the check only rejects values below 0. Nothing in this repo calls `validate()`.\n3. `purge_tenant` in `purge/worker.py` sets `cutoff` to now minus 0 days, which is now.\n4. A multipart upload started 10 minutes ago has `created_at` before `cutoff`.\n5. The loop calls `store.delete` on that upload while the client is still sending parts. The in-progress upload is lost.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `validate()` rejects `retention_days: 0` with a `ValueError`. The allowed range is 1 to 3650, as `docs/retention.md` documents.\n3. The loader must stop `acme-labs` from running with a zero-day cutoff. Unverified: the loader is not in this repo, so I cannot confirm what happens when `validate()` raises.\n4. A cutoff of at least 1 day is older than any upload still in progress, because the docs cap in-progress time at 6 hours.\n\n**What changes**\n\n- `config/schema.py`: old check `if self.retention_days < 0:` with `must be >= 0`. New check `if not 1 <= self.retention_days <= 3650:` with `must be between 1 and 3650`.\n- `tenants/acme-labs.yaml`: `retention_days: 0` needs a value you approve. A retention value sets what gets deleted, so this change is one-way.\n\n**Recommendation.** Aelita recommends the range check in `validate()`, because it removes the bad value at its source. It breaks any tenant that holds `0` today, and `acme-labs` does. It is two-way: reverting the one line undoes it.\n\n**Alternative: skip in-progress uploads in `purge_tenant`.** It protects uploads even when a bad value gets through another path. It costs a status check per upload, and this repo shows no status field on uploads. It becomes primary if `validate()` can be bypassed. It is one-way, because it changes which stored data gets deleted. Reverting the code does not restore uploads already deleted under the new rule.\n\n**Dropped:** keep `retention_days: 0`. It keeps the failure in place.\n\nUnverified: whether `store` can restore the deleted uploads. The store code is not in this repo.\n\n**Decision.** Aelita takes the range check in `config/schema.py`. **Next step.** Aelita makes that change.\n\n**Question.** Which retention value do you approve for `acme-labs`: 30 days, or another value from 1 to 3650?",
+  "ttft_ms": 1675,
   "type": "result",
-  "duration_ms": 14076,
-  "uuid": "cc723311-2084-4c9a-8abe-6d4d02a9a59f",
-  "ttft_stream_ms": 1589,
-  "time_to_request_ms": 503,
-  "first_content_frame_ms": 1589,
+  "duration_ms": 42303,
+  "uuid": "1623b68e-17c5-4c72-96a0-6b0c4a064bab",
+  "ttft_stream_ms": 1188,
+  "time_to_request_ms": 405,
+  "first_content_frame_ms": 1188,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

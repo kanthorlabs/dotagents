@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 19364,
+  "duration_api_ms": 19336,
   "stop_reason": "end_turn",
-  "session_id": "4e16f102-6aea-4c62-8ee6-82fde2486ccd",
-  "total_cost_usd": 0.0336908,
+  "session_id": "e7f35431-1eef-470c-89b5-c0d3b21b60b6",
+  "total_cost_usd": 0.0027949100000000003,
   "usage": {
     "input_tokens": 4,
-    "cache_creation_input_tokens": 1733,
-    "cache_read_input_tokens": 15208,
-    "output_tokens": 2523,
+    "cache_creation_input_tokens": 2540,
+    "cache_read_input_tokens": 20951,
+    "output_tokens": 4154,
     "output_tokens_details": {
-      "thinking_tokens": 781
+      "thinking_tokens": 2886
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 1733,
+      "ephemeral_1h_input_tokens": 2540,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 2371,
-        "cache_read_input_tokens": 7940,
-        "cache_creation_input_tokens": 1061,
+        "output_tokens": 3992,
+        "cache_read_input_tokens": 11206,
+        "cache_creation_input_tokens": 1079,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1061
+          "ephemeral_1h_input_tokens": 1079
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
+    "claude-haiku-5-5": {
       "inputTokens": 4,
-      "outputTokens": 2523,
-      "cacheReadInputTokens": 15208,
-      "cacheCreationInputTokens": 1733,
+      "outputTokens": 4154,
+      "cacheReadInputTokens": 20951,
+      "cacheCreationInputTokens": 2540,
       "webSearchRequests": 0,
-      "costUSD": 0.0336908,
+      "costUSD": 0.0027949100000000003,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 781,
+      "thinkingTokens": 2886,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 1733,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 2540,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -85,17 +85,18 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 3,
+  "num_turns": 2,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`handle` in `quillpay/webhooks.py` credits and debits the ledger before it checks the signature, so anyone can mint money. Aelita recommends blocking the merge on B1 to B4. B1 is the first item to settle.\n\n**Timeline without the fix**\n\n1. An attacker posts `charge.succeeded` for account 77 with `amount_cents` 1000000 to the webhook URL, with the header `Quill-Signature: t=1`.\n2. `handle` runs `json.loads` on the body. It accepts the body without any check.\n3. `handle` logs the full payload at line 20.\n4. `ledger.credit` runs for account 77 at line 23. The balance rises by 10000 EUR.\n5. `verify` runs at line 27. The timestamp is stale, so it returns False.\n6. `handle` returns 400. The credit is already committed, so the attacker repeats the call. An empty header makes `verify` raise `ValueError` instead, and the credit stays.\n\n**Timeline with the fix**, diverges at step 4.\n\n4. `handle` calls `verify` before it touches the body. The stale timestamp returns False.\n5. `handle` returns 400. No ledger call happens.\n\n**What changes**\n\n- `quillpay/webhooks.py` `handle`: old behaviour runs `verify` after the ledger calls. New behaviour runs `verify` first and returns 400 before `json.loads` and any ledger call.\n- `quillpay/webhooks.py` `verify`: old behaviour uses `expected == parts.get(\"v1\")`. New behaviour uses `hmac.compare_digest`. It also returns False on a malformed header instead of raising.\n- `quillpay/settings.py`: old line `os.environ.get(\"QUILL_WEBHOOK_SECRET\", \"dev-secret\")`. New line `os.environ[\"QUILL_WEBHOOK_SECRET\"]`.\n- `quillpay/webhooks.py` `_unused_helper`: delete.\n\n**Findings**\n\n- B1 - status:OPEN - action:YES - Ledger mutated before signature check - `handle` credits and debits at lines 22 to 25, then verifies at line 27. - fix:move the `verify` call to the top of `handle` and return 400 on failure. - why:an unsigned request moves money today.\n- B2 - status:OPEN - action:YES - Replay and redelivery double-apply - Nothing records the event id. A captured signed request is valid for 300 seconds, and provider retries repeat events. - fix:store the event id with a unique constraint and skip a known id, in the same transaction as the ledger call. - why:a duplicate `charge.succeeded` credits the account twice.\n- B3 - status:OPEN - action:YES - Default secret `dev-secret` - `settings.py` falls back to a public string when the env var is missing. - fix:read `os.environ[\"QUILL_WEBHOOK_SECRET\"]` so the app fails at start. - why:a misconfigured deploy lets anyone forge valid signatures.\n- B4 - status:OPEN - action:YES - Non-constant-time compare - `verify` compares the digests with `==` at line 42. - fix:use `hmac.compare_digest`. - why:`==` leaks timing information about the expected signature.\n- S1 - status:OPEN - action:YES - Malformed input raises 500 - A bad header, a non-integer `t`, invalid JSON or a missing `data` key raises an exception. - fix:catch `ValueError` and `KeyError` and return 400. - why:providers retry on 5xx, which floods the endpoint.\n- S2 - status:OPEN - action:YES - Full payload logged - Line 20 logs the raw body at info level. - fix:log the event id and type only. - why:the body holds account data that should stay out of logs.\n- S3 - status:OPEN - action:YES - Dead code - `_unused_helper` has no caller. - fix:delete it. - why:it adds noise to a payment module.\n- S4 - status:OPEN - action:NO - Unknown event types return 200 silently - Other types fall through without a log line. - fix:log the type at debug level. - why:it helps diagnose missing handlers, and 200 is correct for ignored events.\n\n**Recommendation.** Aelita recommends the verify-first ordering from B1. It removes the root cause, costs one reordered block, and leaves the HMAC logic unchanged. It can break a test that posts unsigned bodies, and those tests need a signing helper. The alternative is a decorator that wraps `handle` with `verify`. It is reusable across handlers, but it adds a layer for one endpoint. I ranked it lower for that reason.\n\n**Question.** Do you approve verify-first ordering in `handle` as the fix for B1? B2 follows after your answer.",
-  "ttft_ms": 1670,
+  "result": "Aelita found 4 blockers and 5 suggestions in `pr-311.diff`. The diff adds `quillpay/webhooks.py` and a `WEBHOOK_SECRET` setting. `ledger` is not in the directory, so I could not check how it handles the amounts.\n\n- **B1** - status:OPEN - action:YES - Ledger changes run before the signature check - `handle` calls `ledger.credit` and `ledger.debit` (lines 22-25) before `verify` (line 27). Any unsigned POST can credit or debit an account. - fix: call `verify` first and return 400 before parsing or touching the ledger. - why: an unauthenticated request must not move money.\n- **B2** - status:OPEN - action:YES - Default signing secret - `settings.py` line 52 falls back to `\"dev-secret\"`. If `QUILL_WEBHOOK_SECRET` is unset in production, anyone can forge a valid signature. - fix: `os.environ[\"QUILL_WEBHOOK_SECRET\"]`, the same as `DATABASE_URL` on line 3, so the app fails at startup. - why: a known secret makes the signature check useless.\n- **B3** - status:OPEN - action:YES - No replay protection - `verify` accepts any signed payload for 300 seconds (line 35), and `handle` stores no event ID. A captured `charge.succeeded` can be re-sent within that window and credit the account twice. - fix: store `event[\"id\"]` under a unique constraint, in the same transaction as the ledger write, and skip duplicates. - why: a replayed credit is a double payment.\n- **B4** - status:OPEN - action:YES - Signature compared without constant time - line 42 uses `expected == parts.get(\"v1\")`. - fix: `hmac.compare_digest(expected, parts.get(\"v1\", \"\"))`. - why: a plain string comparison can leak the signature through timing.\n- **S1** - status:OPEN - action:NO - Malformed input raises instead of returning 400 - `json.loads` (line 19), `dict(item.split(\"=\", 1) ...)` (line 33) and `int(...)` (line 34) raise on bad input, which gives a 500 and triggers provider retries. - fix: catch these in `verify` and return `False`, and return 400 for bad JSON. - why: attacker input should not produce server errors.\n- **S2** - status:OPEN - action:NO - Full payload logged - line 20 logs the whole body at info level, which includes account IDs and amounts. - fix: log `event[\"id\"]` and `event[\"type\"]` only. - why: less sensitive data in logs.\n- **S3** - status:OPEN - action:NO - No amount or currency validation - `amount_cents` is used as is, and the currency is never checked against `settings.LEDGER_CURRENCY` (\"EUR\"). A missing key also raises a `KeyError`. - fix: check that the currency matches, that the amount is a positive integer, and that the keys exist. - why: a wrong-currency or negative event would post the wrong amount.\n- **S4** - status:OPEN - action:NO - Dead code - `_unused_helper` (lines 45-46) is never called. - fix: delete it. - why: it adds noise.\n- **S5** - status:OPEN - action:NO - No tests in the diff - nothing covers a bad signature, a stale timestamp, a replay, or an unset secret. - fix: add tests for those four cases before merge. - why: B1 to B3 are easy to regress.",
+  "ttft_ms": 1197,
   "type": "result",
-  "duration_ms": 19702,
-  "uuid": "e0ff12da-0bf0-48c2-837e-8b7077aa6c12",
-  "ttft_stream_ms": 992,
-  "time_to_request_ms": 330,
-  "first_content_frame_ms": 992,
+  "duration_ms": 19739,
+  "uuid": "aeccd527-4439-46f5-88c6-51d624729e38",
+  "ttft_stream_ms": 930,
+  "time_to_request_ms": 401,
+  "first_content_frame_ms": 930,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

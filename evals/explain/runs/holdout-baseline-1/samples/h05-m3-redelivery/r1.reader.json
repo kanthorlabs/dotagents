@@ -1,31 +1,29 @@
 {
-  "key": "999bacd9ee5d3f3b6d8fb411d1f4d355a7eba065e16b687ed86a48f781064a58",
-  "cost_usd": 0.0223293,
+  "key": "b2057561ce7699da94a7275290c09f35bfd6de9a0bd3e7a54caec91c74e2e3f8",
+  "cost_usd": 0.0238926,
   "reader": {
-    "decision": "Approve the proposal with the read_at guard added to UPSERT_LATEST, as one change set. Keep the shorter-delays alternative as the fallback only if store.py cannot be changed today. Track the duplicate-row risk in readings as a separate follow-up item.",
-    "decision_reason": "The message shows that raising max_ack_pending to 256 lets an old retried reading overwrite a newer one in latest_reading, and the read_at guard closes that gap at the cost of one comparison per upsert. The guard also removes the blocking that kept lag up for 16 minutes after the failover. The duplicate-row risk is rare and applies to readings, not to the alert path, so it need not block approval.",
+    "decision": "Approve the proposal with the `latest_reading` guard. Before merge, someone must check that `ingest/nats.py` dispatches concurrently and that `readings` has a unique key on `(device_id, read_at)`.",
+    "decision_reason": "Redelivery removes the head-of-line stall, and the one-line guard stops a late retry from overwriting a newer reading with an older one. The two unverified facts are cheap to check and gate the merge, not the approval.",
     "reconstruction": {
-      "problem": "The hand-written retry loop in sparrow-ingest (with_retries, sleeping 2/4/8/16/32 s) runs with max_ack_pending: 1. It blocks every later reading for up to 62 s per failing message. During the 26 October failover, 17 stalls meant about 17.6 minutes of blocking, and lag took 16 minutes to clear.",
-      "what_breaks": "Moving to JetStream redelivery with max_ack_pending 256 removes the accidental per-device ordering. UPSERT_LATEST has no read_at check, so a retried older reading (A) can overwrite a newer one (C) in latest_reading. The live map and the freezer-temp-high alert then read a stale value. The value stays stale until the next reading, or for good if A was the last reading before the device went offline. A second, rarer risk is that a lost ack after commit can insert a duplicate row in readings. readings has no visible unique key, so reports could double count.",
-      "fix": "Delete ingest/retry.py. In ingest/handler.py, remove with_retries, call nak(delay=...) on TransientError, and publish to ingest.dlq and ack when num_delivered reaches 6. In deploy/consumer.yaml, set max_ack_pending to 256 and max_deliver to 6. In ingest/store.py, add WHERE latest_reading.read_at < EXCLUDED.read_at to UPSERT_LATEST so older readings do not overwrite newer ones.",
-      "cost": "The guard costs one comparison per upsert. The retry schedule stays the same, with six attempts and the same delays. The remaining risk is rare duplicate rows in readings, which needs a separate item. The alternative of keeping max_ack_pending at 1 with shorter delays costs nothing in code but still blocks all readings during a failover."
+      "problem": "In `sparrow-ingest`, the hand-written retry loop with `max_ack_pending: 1` blocks every other device's reading for 62 s while one save keeps failing; this happened 17 times on 26 October.",
+      "what_breaks": "All readings queue behind the failing one. With the proposal as written, a late retry of an older reading would also overwrite a newer value in `latest_reading`, so the live map and `freezer-temp-high` would read stale data.",
+      "fix": "Use JetStream redelivery with `nak(delay)`, raise `max_ack_pending` to 256 and `max_deliver` to 6, send to the DLQ on the sixth delivery, delete `ingest/retry.py`, and add a `read_at` guard to `UPSERT_LATEST`.",
+      "cost": "Up to 256 readings in flight and history rows written out of order. A possible duplicate history row if there is no unique key. No gain if dispatch is not concurrent. The failover backlog is not reduced."
     },
-    "follow_up_questions": [
-      "Can store.py be changed and deployed today, so the guard ships together with the consumer change?",
-      "Is read_at set by the device or by the ingest service? The guard compares it, and the message does not say, so equal or skewed timestamps could be a problem."
-    ],
-    "closing_answer": "Yes, I approve the proposal with the read_at guard added to UPSERT_LATEST. The guard must ship in the same change as the max_ack_pending increase. Raise the duplicate-row risk in readings as the next item."
+    "undo_cost": "Revert the three files and redeploy. Readings already saved stay, and messages already in `ingest.dlq` need a manual replay.",
+    "follow_up_questions": [],
+    "closing_answer": "I approve the proposal with the `latest_reading` guard, with the concurrent-dispatch and unique-key checks done before merge."
   },
   "raw": {
-    "duration_api_ms": 8786,
+    "duration_api_ms": 4379,
     "stop_reason": "tool_use",
-    "session_id": "fa86c945-2b65-4705-9b6c-db08db1fc749",
-    "total_cost_usd": 0.0223293,
+    "session_id": "2d1a25bb-2641-477a-af2c-a876dfefa585",
+    "total_cost_usd": 0.0238926,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 2737,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 1118,
+      "cache_creation_input_tokens": 4082,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 727,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -35,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 2737,
+        "ephemeral_1h_input_tokens": 4082,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1118,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 2737,
+          "output_tokens": 727,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4082,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 2737
+            "ephemeral_1h_input_tokens": 4082
           },
           "type": "message"
         }
@@ -56,19 +54,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1118,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 2737,
+        "outputTokens": 727,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4082,
         "webSearchRequests": 0,
-        "costUSD": 0.0223293,
+        "costUSD": 0.0238926,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 2737,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4082,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -106,30 +104,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the proposal with the read_at guard added to UPSERT_LATEST, as one change set. Keep the shorter-delays alternative as the fallback only if store.py cannot be changed today. Track the duplicate-row risk in readings as a separate follow-up item.\",\"decision_reason\":\"The message shows that raising max_ack_pending to 256 lets an old retried reading overwrite a newer one in latest_reading, and the read_at guard closes that gap at the cost of one comparison per upsert. The guard also removes the blocking that kept lag up for 16 minutes after the failover. The duplicate-row risk is rare and applies to readings, not to the alert path, so it need not block approval.\",\"reconstruction\":{\"problem\":\"The hand-written retry loop in sparrow-ingest (with_retries, sleeping 2/4/8/16/32 s) runs with max_ack_pending: 1. It blocks every later reading for up to 62 s per failing message. During the 26 October failover, 17 stalls meant about 17.6 minutes of blocking, and lag took 16 minutes to clear.\",\"what_breaks\":\"Moving to JetStream redelivery with max_ack_pending 256 removes the accidental per-device ordering. UPSERT_LATEST has no read_at check, so a retried older reading (A) can overwrite a newer one (C) in latest_reading. The live map and the freezer-temp-high alert then read a stale value. The value stays stale until the next reading, or for good if A was the last reading before the device went offline. A second, rarer risk is that a lost ack after commit can insert a duplicate row in readings. readings has no visible unique key, so reports could double count.\",\"fix\":\"Delete ingest/retry.py. In ingest/handler.py, remove with_retries, call nak(delay=...) on TransientError, and publish to ingest.dlq and ack when num_delivered reaches 6. In deploy/consumer.yaml, set max_ack_pending to 256 and max_deliver to 6. In ingest/store.py, add WHERE latest_reading.read_at < EXCLUDED.read_at to UPSERT_LATEST so older readings do not overwrite newer ones.\",\"cost\":\"The guard costs one comparison per upsert. The retry schedule stays the same, with six attempts and the same delays. The remaining risk is rare duplicate rows in readings, which needs a separate item. The alternative of keeping max_ack_pending at 1 with shorter delays costs nothing in code but still blocks all readings during a failover.\"},\"follow_up_questions\":[\"Can store.py be changed and deployed today, so the guard ships together with the consumer change?\",\"Is read_at set by the device or by the ingest service? The guard compares it, and the message does not say, so equal or skewed timestamps could be a problem.\"],\"closing_answer\":\"Yes, I approve the proposal with the read_at guard added to UPSERT_LATEST. The guard must ship in the same change as the max_ack_pending increase. Raise the duplicate-row risk in readings as the next item.\"}",
+    "result": "{\"decision\":\"Approve the proposal with the `latest_reading` guard. Before merge, someone must check that `ingest/nats.py` dispatches concurrently and that `readings` has a unique key on `(device_id, read_at)`.\",\"decision_reason\":\"Redelivery removes the head-of-line stall, and the one-line guard stops a late retry from overwriting a newer reading with an older one. The two unverified facts are cheap to check and gate the merge, not the approval.\",\"reconstruction\":{\"problem\":\"In `sparrow-ingest`, the hand-written retry loop with `max_ack_pending: 1` blocks every other device's reading for 62 s while one save keeps failing; this happened 17 times on 26 October.\",\"what_breaks\":\"All readings queue behind the failing one. With the proposal as written, a late retry of an older reading would also overwrite a newer value in `latest_reading`, so the live map and `freezer-temp-high` would read stale data.\",\"fix\":\"Use JetStream redelivery with `nak(delay)`, raise `max_ack_pending` to 256 and `max_deliver` to 6, send to the DLQ on the sixth delivery, delete `ingest/retry.py`, and add a `read_at` guard to `UPSERT_LATEST`.\",\"cost\":\"Up to 256 readings in flight and history rows written out of order. A possible duplicate history row if there is no unique key. No gain if dispatch is not concurrent. The failover backlog is not reduced.\"},\"undo_cost\":\"Revert the three files and redeploy. Readings already saved stay, and messages already in `ingest.dlq` need a manual replay.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve the proposal with the `latest_reading` guard, with the concurrent-dispatch and unique-key checks done before merge.\"}",
     "structured_output": {
-      "decision": "Approve the proposal with the read_at guard added to UPSERT_LATEST, as one change set. Keep the shorter-delays alternative as the fallback only if store.py cannot be changed today. Track the duplicate-row risk in readings as a separate follow-up item.",
-      "decision_reason": "The message shows that raising max_ack_pending to 256 lets an old retried reading overwrite a newer one in latest_reading, and the read_at guard closes that gap at the cost of one comparison per upsert. The guard also removes the blocking that kept lag up for 16 minutes after the failover. The duplicate-row risk is rare and applies to readings, not to the alert path, so it need not block approval.",
+      "decision": "Approve the proposal with the `latest_reading` guard. Before merge, someone must check that `ingest/nats.py` dispatches concurrently and that `readings` has a unique key on `(device_id, read_at)`.",
+      "decision_reason": "Redelivery removes the head-of-line stall, and the one-line guard stops a late retry from overwriting a newer reading with an older one. The two unverified facts are cheap to check and gate the merge, not the approval.",
       "reconstruction": {
-        "problem": "The hand-written retry loop in sparrow-ingest (with_retries, sleeping 2/4/8/16/32 s) runs with max_ack_pending: 1. It blocks every later reading for up to 62 s per failing message. During the 26 October failover, 17 stalls meant about 17.6 minutes of blocking, and lag took 16 minutes to clear.",
-        "what_breaks": "Moving to JetStream redelivery with max_ack_pending 256 removes the accidental per-device ordering. UPSERT_LATEST has no read_at check, so a retried older reading (A) can overwrite a newer one (C) in latest_reading. The live map and the freezer-temp-high alert then read a stale value. The value stays stale until the next reading, or for good if A was the last reading before the device went offline. A second, rarer risk is that a lost ack after commit can insert a duplicate row in readings. readings has no visible unique key, so reports could double count.",
-        "fix": "Delete ingest/retry.py. In ingest/handler.py, remove with_retries, call nak(delay=...) on TransientError, and publish to ingest.dlq and ack when num_delivered reaches 6. In deploy/consumer.yaml, set max_ack_pending to 256 and max_deliver to 6. In ingest/store.py, add WHERE latest_reading.read_at < EXCLUDED.read_at to UPSERT_LATEST so older readings do not overwrite newer ones.",
-        "cost": "The guard costs one comparison per upsert. The retry schedule stays the same, with six attempts and the same delays. The remaining risk is rare duplicate rows in readings, which needs a separate item. The alternative of keeping max_ack_pending at 1 with shorter delays costs nothing in code but still blocks all readings during a failover."
+        "problem": "In `sparrow-ingest`, the hand-written retry loop with `max_ack_pending: 1` blocks every other device's reading for 62 s while one save keeps failing; this happened 17 times on 26 October.",
+        "what_breaks": "All readings queue behind the failing one. With the proposal as written, a late retry of an older reading would also overwrite a newer value in `latest_reading`, so the live map and `freezer-temp-high` would read stale data.",
+        "fix": "Use JetStream redelivery with `nak(delay)`, raise `max_ack_pending` to 256 and `max_deliver` to 6, send to the DLQ on the sixth delivery, delete `ingest/retry.py`, and add a `read_at` guard to `UPSERT_LATEST`.",
+        "cost": "Up to 256 readings in flight and history rows written out of order. A possible duplicate history row if there is no unique key. No gain if dispatch is not concurrent. The failover backlog is not reduced."
       },
-      "follow_up_questions": [
-        "Can store.py be changed and deployed today, so the guard ships together with the consumer change?",
-        "Is read_at set by the device or by the ingest service? The guard compares it, and the message does not say, so equal or skewed timestamps could be a problem."
-      ],
-      "closing_answer": "Yes, I approve the proposal with the read_at guard added to UPSERT_LATEST. The guard must ship in the same change as the max_ack_pending increase. Raise the duplicate-row risk in readings as the next item."
+      "undo_cost": "Revert the three files and redeploy. Readings already saved stay, and messages already in `ingest.dlq` need a manual replay.",
+      "follow_up_questions": [],
+      "closing_answer": "I approve the proposal with the `latest_reading` guard, with the concurrent-dispatch and unique-key checks done before merge."
     },
-    "ttft_ms": 9336,
+    "ttft_ms": 4777,
     "type": "result",
-    "duration_ms": 9354,
-    "uuid": "fc9a7c9f-6b45-4f3d-81df-6af358fd7006",
-    "ttft_stream_ms": 2268,
-    "time_to_request_ms": 568,
-    "first_content_frame_ms": 2268,
+    "duration_ms": 4786,
+    "uuid": "6f6b4060-f296-4f2c-bba1-25c703cfaf79",
+    "ttft_stream_ms": 1215,
+    "time_to_request_ms": 407,
+    "first_content_frame_ms": 1215,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

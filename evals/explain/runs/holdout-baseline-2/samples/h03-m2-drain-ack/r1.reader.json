@@ -1,33 +1,34 @@
 {
-  "key": "a5c21338b2cddb29f9ef85a65a59c42161bb028b1733fbcac9dadef807ab64fd",
-  "cost_usd": 0.0233613,
+  "key": "99efcc50e8c0cfd0280055eba61b95cafd14d78a6e9776bc174c36ea22e08567",
+  "cost_usd": 0.0316806,
   "reader": {
-    "decision": "Approve manual acks plus the longer grace period (90s grace, 75s drain), but ship the grace and drain change first and gate the manual-ack change on a Billing answer about whether meter.internal dedupes on ref.",
-    "decision_reason": "The root cause is auto_ack=True combined with a 20s grace period against a 60s drain. Manual acks fix it, and also cover crashes and OOM kills. The only risk is a duplicate record_usage call, and the message says no file in the repo shows whether Billing dedupes on ref. That fact is unknown, so I don't ship the code change blind.",
+    "decision": "Ship the two-way part now: failure logging, a 90 s grace period and a 75 s drain. I hold the manual ack until we know how `meter.internal` and Billing handle a duplicate `ref`.",
+    "decision_reason": "The longer grace and drain cover the stated 70 s video maximum and can be reverted. The ack change can post duplicate usage events that only a Billing correction undoes, and the message says dedupe behaviour is unknown.",
     "reconstruction": {
-      "problem": "The worker consumes with auto_ack=True, so RabbitMQ deletes each job on delivery. Jobs then live only in the worker's ThreadPoolExecutor. On deploy, SIGTERM starts a drain of up to 60s, but terminationGracePeriodSeconds is 20, so the kubelet sends SIGKILL at 14:02:30. In-flight and queued jobs (u-88217, u-88218, u-88219, u-88221) are lost with no error and no retry, and the upload page shows the placeholder forever.",
-      "what_breaks": "A few uploads per deploy never get a thumbnail, and nothing in the logs reports the loss. Crashes and OOM kills would lose jobs the same way.",
-      "fix": "Set auto_ack=False with basic_qos prefetch equal to CONCURRENCY. Ack from the pool via add_callback_threadsafe after the job finishes. On exception, nack with requeue=False. Make drain call connection.process_data_events(time_limit=0.5) instead of sleeping, so acks run during the drain. Set terminationGracePeriodSeconds to 90 and LANTERN_DRAIN_SECONDS to 75.",
-      "cost": "Jobs can be redelivered. put_thumbnail is idempotent because it writes a fixed key. A kill between put_thumbnail and record_usage could send record_usage twice for one ref, and it is not stated whether Billing's meter.internal dedupes on ref. The grace-only alternative needs no code change and cannot double-bill, but it still loses jobs on crash or OOM kill."
+      "problem": "On deploy, SIGTERM starts a 60 s drain, but kubelet sends SIGKILL after 20 s while video jobs take 25 to 70 s. The consumer uses `auto_ack=True`, so the messages of killed jobs are already deleted.",
+      "what_breaks": "Those uploads keep the placeholder thumbnail, with no retry and no log line. In the last deploy log, four of seven uploads were lost. Exceptions in `handle` are also never logged.",
+      "fix": "Ack only after the thumbnail is written, with prefetch equal to concurrency, nack without requeue on failure, and the ack run on the connection thread. Also log failures, raise the grace period to 90 s and set the drain to 75 s.",
+      "cost": "A job killed after `record_usage` and before its ack reruns and can post a second usage event for the same `upload_id`."
     },
+    "undo_cost": "Manual ack: revert `consume.py`, and any duplicate events already posted need a Billing correction. Logging and grace period: revert the two files.",
     "follow_up_questions": [
-      "Does Billing's meter.internal dedupe on ref, or can it be made to?",
-      "Can record_usage be moved or made idempotent on the worker side, for example by passing an idempotency key, if Billing does not dedupe?"
+      "Does `meter.internal` dedupe usage events on `ref`?",
+      "If it does not, can Billing accept an occasional duplicate event for the same `upload_id`?"
     ],
-    "closing_answer": "I approve manual acks plus the longer grace period as the target. Ship the grace and drain change now, because it is safe and removes this deploy's loss. Ship the manual-ack change once Billing confirms dedupe on ref, or once record_usage is made idempotent. If Billing says no dedupe and no change is possible, the grace-only change stays the primary fix."
+    "closing_answer": "Not approved yet. Go with the grace-period change and failure logging now, and check `meter.internal` dedupe on `ref` with its owner or Billing. If it dedupes, or Billing accepts duplicates, the manual ack goes in, because grace period alone still loses jobs silently on a crash, OOM kill or node eviction."
   },
   "raw": {
-    "duration_api_ms": 7525,
+    "duration_api_ms": 9294,
     "stop_reason": "tool_use",
-    "session_id": "c6ad04ed-0d6b-4d66-a183-1caa028c64e0",
-    "total_cost_usd": 0.0233613,
+    "session_id": "0d8dd9ae-9926-478e-ac4e-8205bad475aa",
+    "total_cost_usd": 0.0316806,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 3150,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 1056,
+      "cache_creation_input_tokens": 4414,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 1373,
       "output_tokens_details": {
-        "thinking_tokens": 0
+        "thinking_tokens": 564
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -35,19 +36,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 3150,
+        "ephemeral_1h_input_tokens": 4414,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1056,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 3150,
+          "output_tokens": 1373,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4414,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 3150
+            "ephemeral_1h_input_tokens": 4414
           },
           "type": "message"
         }
@@ -56,19 +57,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1056,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 3150,
+        "outputTokens": 1373,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4414,
         "webSearchRequests": 0,
-        "costUSD": 0.0233613,
+        "costUSD": 0.0316806,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 0,
+        "thinkingTokens": 564,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 3150,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4414,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -106,30 +107,32 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve manual acks plus the longer grace period (90s grace, 75s drain), but ship the grace and drain change first and gate the manual-ack change on a Billing answer about whether meter.internal dedupes on ref.\",\"decision_reason\":\"The root cause is auto_ack=True combined with a 20s grace period against a 60s drain. Manual acks fix it, and also cover crashes and OOM kills. The only risk is a duplicate record_usage call, and the message says no file in the repo shows whether Billing dedupes on ref. That fact is unknown, so I don't ship the code change blind.\",\"reconstruction\":{\"problem\":\"The worker consumes with auto_ack=True, so RabbitMQ deletes each job on delivery. Jobs then live only in the worker's ThreadPoolExecutor. On deploy, SIGTERM starts a drain of up to 60s, but terminationGracePeriodSeconds is 20, so the kubelet sends SIGKILL at 14:02:30. In-flight and queued jobs (u-88217, u-88218, u-88219, u-88221) are lost with no error and no retry, and the upload page shows the placeholder forever.\",\"what_breaks\":\"A few uploads per deploy never get a thumbnail, and nothing in the logs reports the loss. Crashes and OOM kills would lose jobs the same way.\",\"fix\":\"Set auto_ack=False with basic_qos prefetch equal to CONCURRENCY. Ack from the pool via add_callback_threadsafe after the job finishes. On exception, nack with requeue=False. Make drain call connection.process_data_events(time_limit=0.5) instead of sleeping, so acks run during the drain. Set terminationGracePeriodSeconds to 90 and LANTERN_DRAIN_SECONDS to 75.\",\"cost\":\"Jobs can be redelivered. put_thumbnail is idempotent because it writes a fixed key. A kill between put_thumbnail and record_usage could send record_usage twice for one ref, and it is not stated whether Billing's meter.internal dedupes on ref. The grace-only alternative needs no code change and cannot double-bill, but it still loses jobs on crash or OOM kill.\"},\"follow_up_questions\":[\"Does Billing's meter.internal dedupe on ref, or can it be made to?\",\"Can record_usage be moved or made idempotent on the worker side, for example by passing an idempotency key, if Billing does not dedupe?\"],\"closing_answer\":\"I approve manual acks plus the longer grace period as the target. Ship the grace and drain change now, because it is safe and removes this deploy's loss. Ship the manual-ack change once Billing confirms dedupe on ref, or once record_usage is made idempotent. If Billing says no dedupe and no change is possible, the grace-only change stays the primary fix.\"}",
+    "result": "{\"decision\":\"Ship the two-way part now: failure logging, a 90 s grace period and a 75 s drain. I hold the manual ack until we know how `meter.internal` and Billing handle a duplicate `ref`.\",\"decision_reason\":\"The longer grace and drain cover the stated 70 s video maximum and can be reverted. The ack change can post duplicate usage events that only a Billing correction undoes, and the message says dedupe behaviour is unknown.\",\"reconstruction\":{\"problem\":\"On deploy, SIGTERM starts a 60 s drain, but kubelet sends SIGKILL after 20 s while video jobs take 25 to 70 s. The consumer uses `auto_ack=True`, so the messages of killed jobs are already deleted.\",\"what_breaks\":\"Those uploads keep the placeholder thumbnail, with no retry and no log line. In the last deploy log, four of seven uploads were lost. Exceptions in `handle` are also never logged.\",\"fix\":\"Ack only after the thumbnail is written, with prefetch equal to concurrency, nack without requeue on failure, and the ack run on the connection thread. Also log failures, raise the grace period to 90 s and set the drain to 75 s.\",\"cost\":\"A job killed after `record_usage` and before its ack reruns and can post a second usage event for the same `upload_id`.\"},\"undo_cost\":\"Manual ack: revert `consume.py`, and any duplicate events already posted need a Billing correction. Logging and grace period: revert the two files.\",\"follow_up_questions\":[\"Does `meter.internal` dedupe usage events on `ref`?\",\"If it does not, can Billing accept an occasional duplicate event for the same `upload_id`?\"],\"closing_answer\":\"Not approved yet. Go with the grace-period change and failure logging now, and check `meter.internal` dedupe on `ref` with its owner or Billing. If it dedupes, or Billing accepts duplicates, the manual ack goes in, because grace period alone still loses jobs silently on a crash, OOM kill or node eviction.\"}",
     "structured_output": {
-      "decision": "Approve manual acks plus the longer grace period (90s grace, 75s drain), but ship the grace and drain change first and gate the manual-ack change on a Billing answer about whether meter.internal dedupes on ref.",
-      "decision_reason": "The root cause is auto_ack=True combined with a 20s grace period against a 60s drain. Manual acks fix it, and also cover crashes and OOM kills. The only risk is a duplicate record_usage call, and the message says no file in the repo shows whether Billing dedupes on ref. That fact is unknown, so I don't ship the code change blind.",
+      "decision": "Ship the two-way part now: failure logging, a 90 s grace period and a 75 s drain. I hold the manual ack until we know how `meter.internal` and Billing handle a duplicate `ref`.",
+      "decision_reason": "The longer grace and drain cover the stated 70 s video maximum and can be reverted. The ack change can post duplicate usage events that only a Billing correction undoes, and the message says dedupe behaviour is unknown.",
       "reconstruction": {
-        "problem": "The worker consumes with auto_ack=True, so RabbitMQ deletes each job on delivery. Jobs then live only in the worker's ThreadPoolExecutor. On deploy, SIGTERM starts a drain of up to 60s, but terminationGracePeriodSeconds is 20, so the kubelet sends SIGKILL at 14:02:30. In-flight and queued jobs (u-88217, u-88218, u-88219, u-88221) are lost with no error and no retry, and the upload page shows the placeholder forever.",
-        "what_breaks": "A few uploads per deploy never get a thumbnail, and nothing in the logs reports the loss. Crashes and OOM kills would lose jobs the same way.",
-        "fix": "Set auto_ack=False with basic_qos prefetch equal to CONCURRENCY. Ack from the pool via add_callback_threadsafe after the job finishes. On exception, nack with requeue=False. Make drain call connection.process_data_events(time_limit=0.5) instead of sleeping, so acks run during the drain. Set terminationGracePeriodSeconds to 90 and LANTERN_DRAIN_SECONDS to 75.",
-        "cost": "Jobs can be redelivered. put_thumbnail is idempotent because it writes a fixed key. A kill between put_thumbnail and record_usage could send record_usage twice for one ref, and it is not stated whether Billing's meter.internal dedupes on ref. The grace-only alternative needs no code change and cannot double-bill, but it still loses jobs on crash or OOM kill."
+        "problem": "On deploy, SIGTERM starts a 60 s drain, but kubelet sends SIGKILL after 20 s while video jobs take 25 to 70 s. The consumer uses `auto_ack=True`, so the messages of killed jobs are already deleted.",
+        "what_breaks": "Those uploads keep the placeholder thumbnail, with no retry and no log line. In the last deploy log, four of seven uploads were lost. Exceptions in `handle` are also never logged.",
+        "fix": "Ack only after the thumbnail is written, with prefetch equal to concurrency, nack without requeue on failure, and the ack run on the connection thread. Also log failures, raise the grace period to 90 s and set the drain to 75 s.",
+        "cost": "A job killed after `record_usage` and before its ack reruns and can post a second usage event for the same `upload_id`."
       },
+      "undo_cost": "Manual ack: revert `consume.py`, and any duplicate events already posted need a Billing correction. Logging and grace period: revert the two files.",
       "follow_up_questions": [
-        "Does Billing's meter.internal dedupe on ref, or can it be made to?",
-        "Can record_usage be moved or made idempotent on the worker side, for example by passing an idempotency key, if Billing does not dedupe?"
+        "Does `meter.internal` dedupe usage events on `ref`?",
+        "If it does not, can Billing accept an occasional duplicate event for the same `upload_id`?"
       ],
-      "closing_answer": "I approve manual acks plus the longer grace period as the target. Ship the grace and drain change now, because it is safe and removes this deploy's loss. Ship the manual-ack change once Billing confirms dedupe on ref, or once record_usage is made idempotent. If Billing says no dedupe and no change is possible, the grace-only change stays the primary fix."
+      "closing_answer": "Not approved yet. Go with the grace-period change and failure logging now, and check `meter.internal` dedupe on `ref` with its owner or Billing. If it dedupes, or Billing accepts duplicates, the manual ack goes in, because grace period alone still loses jobs silently on a crash, OOM kill or node eviction."
     },
-    "ttft_ms": 8196,
+    "ttft_ms": 5514,
     "type": "result",
-    "duration_ms": 8208,
-    "uuid": "e7921c73-f284-450b-b674-6aea7a995108",
-    "ttft_stream_ms": 1573,
-    "time_to_request_ms": 684,
-    "first_content_frame_ms": 1573,
+    "duration_ms": 9723,
+    "uuid": "667c8ab6-cea9-4935-9703-41877e353869",
+    "ttft_stream_ms": 1252,
+    "time_to_request_ms": 429,
+    "first_content_frame_ms": 1253,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

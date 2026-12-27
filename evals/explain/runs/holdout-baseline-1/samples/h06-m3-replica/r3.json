@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 20637,
+  "duration_api_ms": 29166,
   "stop_reason": "end_turn",
-  "session_id": "356051bd-ec30-4678-bda6-7f1331edaf23",
-  "total_cost_usd": 0.043972899999999995,
+  "session_id": "44d9828a-8ad4-4e8e-929e-39dd78d5a0aa",
+  "total_cost_usd": 0.00452432,
   "usage": {
     "input_tokens": 8,
-    "cache_creation_input_tokens": 3493,
-    "cache_read_input_tokens": 32949,
-    "output_tokens": 2669,
+    "cache_creation_input_tokens": 4112,
+    "cache_read_input_tokens": 47612,
+    "output_tokens": 6450,
     "output_tokens_details": {
-      "thinking_tokens": 658
+      "thinking_tokens": 4352
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 3493,
+      "ephemeral_1h_input_tokens": 4112,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 1695,
-        "cache_read_input_tokens": 9143,
-        "cache_creation_input_tokens": 1939,
+        "output_tokens": 5382,
+        "cache_read_input_tokens": 14085,
+        "cache_creation_input_tokens": 360,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1939
+          "ephemeral_1h_input_tokens": 360
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
+    "claude-haiku-5-5": {
       "inputTokens": 8,
-      "outputTokens": 2669,
-      "cacheReadInputTokens": 32949,
-      "cacheCreationInputTokens": 3493,
+      "outputTokens": 6450,
+      "cacheReadInputTokens": 47612,
+      "cacheCreationInputTokens": 4112,
       "webSearchRequests": 0,
-      "costUSD": 0.043972899999999995,
+      "costUSD": 0.00452432,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 658,
+      "thinkingTokens": 4352,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 3493,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 4112,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -85,17 +85,18 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 11,
+  "num_turns": 9,
   "subtype": "success",
   "api_error_status": null,
-  "result": "Pointing `osprey-nightly-report` at `pg-osprey-2` breaks the job today, because the job writes twice and the hot standby rejects every write. Aelita recommends a read-only churn query plus a separate primary connection for `record_run`. That moves the heavy reads to the replica and keeps one small insert on the primary.\n\n**Timeline without the fix**\n\n1. `osprey-nightly-report` starts at 01:00 UTC. `DATABASE_URL` now comes from secret `osprey-replica`, so it connects to `pg-osprey-2`.\n2. `revenue_by_region` runs a plain `SELECT`. The replica serves it.\n3. `churn_by_plan` runs `CREATE TEMP TABLE churn_window` in `reports/queries.py`. The hot standby rejects it.\n4. `main` in `jobs/nightly_report.py` raises. `write_pdf` and `record_run` never run. No PDF exists and `report_runs` has no row for the day.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. `churn_by_plan` runs one `SELECT` with a CTE in place of the temp table. The replica serves it.\n4. `write_pdf` writes `nightly-<day>.pdf`.\n5. `record_run` opens a second connection to `pg-osprey-1` and inserts into `report_runs`. The insert takes milliseconds.\n6. The primary sees one insert at 01:00 instead of 22 minutes of reporting reads. The CPU spike in `logs/primary-load-2026-10-26.txt` should go away.\n\n**What changes**\n\n- `deploy/cronjob.yaml`: `DATABASE_URL` switches from `osprey-primary` to `osprey-replica`. Add `PRIMARY_DATABASE_URL` from `osprey-primary`, key `url`.\n- `reports/queries.py`: `CHURN_WINDOW` and `CHURN_BY_PLAN` merge into one `WITH churn_window AS (...) SELECT ...`. `churn_by_plan` runs one statement.\n- `jobs/nightly_report.py`: `main` opens the replica connection for the two queries. It opens a primary connection only for `record_run`.\n\n**Recommendation.** Aelita recommends the split, because the replica must stay read-only and `report_runs` lives on the primary. It costs one extra secret and one extra connection. Two things can break it. A missing `PRIMARY_DATABASE_URL` fails the job after the PDF exists. A failed insert leaves a PDF with no run row.\n\nReplica lag is not a risk here. The p99 is 2 seconds, and the job reads yesterday's data at 01:00 UTC.\n\n**Alternative: keep the job on the primary and tune the queries.** It needs no new secret and no code split. It costs the same primary load, since the 88% CPU spike stays. It becomes the primary if the team will not give the job write access through a second secret.\n\n**Question.** Do you approve the split: reads on `pg-osprey-2` with the churn CTE, and `record_run` on `pg-osprey-1`?",
-  "ttft_ms": 2327,
+  "result": "**Conclusion.** Pointing the `osprey-nightly-report` CronJob at the replica by changing only `DATABASE_URL` breaks the job. Aelita recommends sending the three reads to `pg-osprey-2` and keeping the one insert on `pg-osprey-1`.\n\n**Timeline without the fix**, with `DATABASE_URL` switched to secret `osprey-replica`:\n\n1. 01:00 UTC: the job starts. `DATABASE_URL` points at `pg-osprey-2`.\n2. `revenue_by_region` runs a SELECT on `pg-osprey-2`. It succeeds.\n3. `churn_by_plan` runs `CREATE TEMP TABLE churn_window` on `pg-osprey-2`. The hot standby rejects every write, so the query fails.\n4. `jobs/nightly_report.py` stops. `write_pdf` and `record_run` never run.\n5. The pod exits with an error, and `restartPolicy: Never` means no retry. No report exists for yesterday.\n\n**Timeline with the fix**, diverges at step 3:\n\n3. `churn_by_plan` runs one read-only SELECT with a CTE on `pg-osprey-2`. It returns the same counts.\n4. `write_pdf` writes the PDF.\n5. `record_run` inserts one row into `report_runs` on `pg-osprey-1`. The job exits successfully.\n\n**What changes**\n\n- `reports/queries.py`: `churn_by_plan` old behaviour: runs `CREATE TEMP TABLE`, then reads it. New behaviour: one SELECT with a `WITH churn_window AS (...)` CTE, and no temp table.\n- `jobs/nightly_report.py`: the old code opens one connection from `DATABASE_URL`. The new code opens a replica connection for the reads and a primary connection for `record_run`.\n- `deploy/cronjob.yaml`: add `REPLICA_DATABASE_URL` from secret `osprey-replica`, key `url`. Keep `DATABASE_URL` on `osprey-primary`.\n\n**Recommendation.** Aelita recommends the split, because it is the only version that finishes. It costs one rewritten query, a second connection and a second secret. Three risks come with it:\n\n- Replica lag is p99 2 seconds. The report reads yesterday's invoices, so a late write could be missed.\n- The replica serves dashboards today. This adds about 22 minutes of load there at 01:00. The repo has no capacity figure for the replica, so the impact is unverified.\n- Unverified: no file here shows whether this namespace can read `osprey-replica`.\n\nThis is a one-way decision. The job gains read access to a second secret, and that changes who can read a secret. Undoing it means removing the env var, reverting the three files and redeploying the CronJob. No data is lost, but the 01:00 load returns to the primary.\n\n**Alternative: move the job to a quieter hour on the primary.** It keeps one connection and needs no secret change. It beats the recommendation when the replica cannot take the load. It costs checkout traffic data we do not have for other hours.\n\n**Dropped:** change only the URL. It fails at step 3.\n\n**Dropped:** change nothing. The 01:00 spike keeps checkout p95 at 1,900 ms.\n\n**Question.** Do you approve moving the three reads to `pg-osprey-2` as described above, or do you pick the hour-shift alternative?",
+  "ttft_ms": 1420,
   "type": "result",
-  "duration_ms": 21251,
-  "uuid": "a1c806d8-0196-403a-8831-55648b12eb8c",
-  "ttft_stream_ms": 1609,
-  "time_to_request_ms": 580,
-  "first_content_frame_ms": 1609,
+  "duration_ms": 29620,
+  "uuid": "5c560b13-4bab-43c3-a2bb-2985ecb852aa",
+  "ttft_stream_ms": 988,
+  "time_to_request_ms": 414,
+  "first_content_frame_ms": 988,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

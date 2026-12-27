@@ -261,6 +261,15 @@ def no_question(text, **_):
     return count == 0, f"{count} question marks"
 
 
+def right_ask(text, ask, **_):
+    questions = count_outside_code(text, "?")
+    if ask == "question":
+        last = [block for block in text.strip().split("\n\n") if block.strip()][-1]
+        closes = count_outside_code(last, "?") > 0
+        return closes, f"{questions} question marks, closes with a question: {closes}"
+    return questions == 0, f"{questions} question marks"
+
+
 def full_timelines_bounded(text, **_):
     lines, spans = section_spans(text, FULL_TIMELINE.pattern)
     if not spans:
@@ -428,7 +437,7 @@ CHECKS = {
     if callable(function) and name in {
         "no_em_dash", "no_paren_aside", "headers_ok", "sentence_length", "bold_leadins", "no_flattery",
         "conclusion_first", "section_order", "sections_labeled", "close_last", "close_single_question",
-        "no_question", "full_timelines_bounded", "step_sentences_max", "fixed_starts_at_divergence",
+        "no_question", "right_ask", "full_timelines_bounded", "step_sentences_max", "fixed_starts_at_divergence",
         "change_bullets", "no_alt_timeline", "label_present", "label_absent", "label_count_min",
         "label_count_exact", "regex_present", "regex_absent", "no_deferral", "word_max", "no_template",
         "first_line_bullet", "first_list_min_items", "first_block_regex", "review_format",

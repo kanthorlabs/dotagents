@@ -1,31 +1,29 @@
 {
-  "key": "fa5004e92af41d8b1a275f36ecbfc35a0c68930c8009dbe7704cc6086d2572f6",
-  "cost_usd": 0.0222313,
+  "key": "55b18b59bc5f867151b9b1359c9875560b1b35b13bd6688d3dcdd0604b607e92",
+  "cost_usd": 0.0212626,
   "reader": {
-    "decision": "Approve the cap in `ranker`: bound in-flight requests at 64 + 512 and return 503 beyond that. Do it now. Treat `retries: 0` in `query-gw` as a fallback only if the `ranker` change can't ship soon.",
-    "decision_reason": "The message gives a coherent cause: an unbounded queue that outlives its clients keeps the overload going after the merge ended. The cap removes that cause whatever the clients do. `retries: 0` leaves the unbounded queue and `web`'s 3 attempts in place. The unexplained queue size doesn't change the cause, so it doesn't block the ruling.",
+    "decision": "Approve the stale-request skip in ranker/server.py with the threshold no lower than timeout_ms (600 ms) in query-gw. Aelita applies it and checks it by reading, and treats retry reduction as a follow-up because the skip does not remove the retry loop.",
+    "decision_reason": "The change targets the dead work that kept the queue long after the merge ended, costs a few lines and is undone by reverting the commit. The capacity conflict (3,400 vs 1,200 requests per second) is unverified, but it does not make the skip unsafe to make.",
     "reconstruction": {
-      "problem": "On 22 October a 4-minute `ranker` slowdown during an index merge turned into a 37-minute outage. `web` makes 3 attempts and `query-gw` makes up to 3 calls per attempt to `ranker`, so load grew to about 3,500/s against a capacity of about 1,200/s. `ranker` has a 64-thread pool with an unbounded queue and no cancellation of abandoned requests.",
-      "what_breaks": "After the merge ended the queue was already deep, so every request waited longer than the 600 ms `query-gw` timeout. Each timeout triggered another retry, and `ranker` still scored the abandoned requests. Useful output was zero and the error rate was 97% until Tomasz turned on the maintenance page at 14:39 and the queue drained by 14:41.",
-      "fix": "Cap `ranker` at 64 + 512 in-flight requests and return an immediate 503 beyond that, in `ranker/server.py`. Update `docs/capacity.md` to match. The message says search would then recover by about 14:07 without operator action. The alternative is `retries: 0` for `ranker` in `query-gw`'s `config.yaml`, which cuts the multiplier from 3 to 1 but leaves the queue unbounded.",
-      "cost": "A real spike now gets fast 503s instead of slow answers. `query-gw` retries on 5xx, so shed requests are retried, which is cheap but still adds load. The limit is a constant that needs tuning. The `retries: 0` alternative is a one-line change but only a partial fix."
+      "problem": "An index merge slowed ranker past the 600 ms gateway timeout. Retries from query-gw and the web client multiplied the load up to nine times, and search stayed down after the merge ended.",
+      "what_breaks": "ranker scores queued requests whose callers have already given up. Live requests wait behind them, time out and retry, so the queue grew to about 180,000 until the maintenance page stopped user searches.",
+      "fix": "In ranker/server.py, rank records the arrival time, and the worker returns 503 without calling score when a request has waited more than 600 ms.",
+      "cost": "A few lines. Live requests are dropped if the threshold is below timeout_ms. Retries remain, so another slowdown can restart the loop."
     },
-    "follow_up_questions": [
-      "Does `ranker` code have a release path soon enough to ship the cap, or is it blocked?",
-      "Is 512 queued requests the right size given 1,200/s capacity and the 600 ms timeout? The message says about 0.5 s wait, which is close to the timeout."
-    ],
-    "closing_answer": "Cap `ranker`'s queue at 64 + 512 in-flight requests and return 503 beyond that. Start with that, not `retries: 0`. Fall back to `retries: 0` only if the `ranker` change can't ship soon."
+    "undo_cost": "Revert the commit; no data is involved.",
+    "follow_up_questions": [],
+    "closing_answer": "no question"
   },
   "raw": {
-    "duration_api_ms": 7325,
+    "duration_api_ms": 4069,
     "stop_reason": "tool_use",
-    "session_id": "85c76c19-3851-4de3-b67e-8c7940f708bb",
-    "total_cost_usd": 0.0222313,
+    "session_id": "1bccbda5-0bbf-489a-8851-dc18243d2032",
+    "total_cost_usd": 0.0212626,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 2930,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 1031,
+      "cache_creation_input_tokens": 3742,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 600,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -35,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 2930,
+        "ephemeral_1h_input_tokens": 3742,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1031,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 2930,
+          "output_tokens": 600,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 3742,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 2930
+            "ephemeral_1h_input_tokens": 3742
           },
           "type": "message"
         }
@@ -56,19 +54,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1031,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 2930,
+        "outputTokens": 600,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 3742,
         "webSearchRequests": 0,
-        "costUSD": 0.0222313,
+        "costUSD": 0.0212626,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 2930,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 3742,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -106,30 +104,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the cap in `ranker`: bound in-flight requests at 64 + 512 and return 503 beyond that. Do it now. Treat `retries: 0` in `query-gw` as a fallback only if the `ranker` change can't ship soon.\",\"decision_reason\":\"The message gives a coherent cause: an unbounded queue that outlives its clients keeps the overload going after the merge ended. The cap removes that cause whatever the clients do. `retries: 0` leaves the unbounded queue and `web`'s 3 attempts in place. The unexplained queue size doesn't change the cause, so it doesn't block the ruling.\",\"reconstruction\":{\"problem\":\"On 22 October a 4-minute `ranker` slowdown during an index merge turned into a 37-minute outage. `web` makes 3 attempts and `query-gw` makes up to 3 calls per attempt to `ranker`, so load grew to about 3,500/s against a capacity of about 1,200/s. `ranker` has a 64-thread pool with an unbounded queue and no cancellation of abandoned requests.\",\"what_breaks\":\"After the merge ended the queue was already deep, so every request waited longer than the 600 ms `query-gw` timeout. Each timeout triggered another retry, and `ranker` still scored the abandoned requests. Useful output was zero and the error rate was 97% until Tomasz turned on the maintenance page at 14:39 and the queue drained by 14:41.\",\"fix\":\"Cap `ranker` at 64 + 512 in-flight requests and return an immediate 503 beyond that, in `ranker/server.py`. Update `docs/capacity.md` to match. The message says search would then recover by about 14:07 without operator action. The alternative is `retries: 0` for `ranker` in `query-gw`'s `config.yaml`, which cuts the multiplier from 3 to 1 but leaves the queue unbounded.\",\"cost\":\"A real spike now gets fast 503s instead of slow answers. `query-gw` retries on 5xx, so shed requests are retried, which is cheap but still adds load. The limit is a constant that needs tuning. The `retries: 0` alternative is a one-line change but only a partial fix.\"},\"follow_up_questions\":[\"Does `ranker` code have a release path soon enough to ship the cap, or is it blocked?\",\"Is 512 queued requests the right size given 1,200/s capacity and the 600 ms timeout? The message says about 0.5 s wait, which is close to the timeout.\"],\"closing_answer\":\"Cap `ranker`'s queue at 64 + 512 in-flight requests and return 503 beyond that. Start with that, not `retries: 0`. Fall back to `retries: 0` only if the `ranker` change can't ship soon.\"}",
+    "result": "{\"decision\":\"Approve the stale-request skip in ranker/server.py with the threshold no lower than timeout_ms (600 ms) in query-gw. Aelita applies it and checks it by reading, and treats retry reduction as a follow-up because the skip does not remove the retry loop.\",\"decision_reason\":\"The change targets the dead work that kept the queue long after the merge ended, costs a few lines and is undone by reverting the commit. The capacity conflict (3,400 vs 1,200 requests per second) is unverified, but it does not make the skip unsafe to make.\",\"reconstruction\":{\"problem\":\"An index merge slowed ranker past the 600 ms gateway timeout. Retries from query-gw and the web client multiplied the load up to nine times, and search stayed down after the merge ended.\",\"what_breaks\":\"ranker scores queued requests whose callers have already given up. Live requests wait behind them, time out and retry, so the queue grew to about 180,000 until the maintenance page stopped user searches.\",\"fix\":\"In ranker/server.py, rank records the arrival time, and the worker returns 503 without calling score when a request has waited more than 600 ms.\",\"cost\":\"A few lines. Live requests are dropped if the threshold is below timeout_ms. Retries remain, so another slowdown can restart the loop.\"},\"undo_cost\":\"Revert the commit; no data is involved.\",\"follow_up_questions\":[],\"closing_answer\":\"no question\"}",
     "structured_output": {
-      "decision": "Approve the cap in `ranker`: bound in-flight requests at 64 + 512 and return 503 beyond that. Do it now. Treat `retries: 0` in `query-gw` as a fallback only if the `ranker` change can't ship soon.",
-      "decision_reason": "The message gives a coherent cause: an unbounded queue that outlives its clients keeps the overload going after the merge ended. The cap removes that cause whatever the clients do. `retries: 0` leaves the unbounded queue and `web`'s 3 attempts in place. The unexplained queue size doesn't change the cause, so it doesn't block the ruling.",
+      "decision": "Approve the stale-request skip in ranker/server.py with the threshold no lower than timeout_ms (600 ms) in query-gw. Aelita applies it and checks it by reading, and treats retry reduction as a follow-up because the skip does not remove the retry loop.",
+      "decision_reason": "The change targets the dead work that kept the queue long after the merge ended, costs a few lines and is undone by reverting the commit. The capacity conflict (3,400 vs 1,200 requests per second) is unverified, but it does not make the skip unsafe to make.",
       "reconstruction": {
-        "problem": "On 22 October a 4-minute `ranker` slowdown during an index merge turned into a 37-minute outage. `web` makes 3 attempts and `query-gw` makes up to 3 calls per attempt to `ranker`, so load grew to about 3,500/s against a capacity of about 1,200/s. `ranker` has a 64-thread pool with an unbounded queue and no cancellation of abandoned requests.",
-        "what_breaks": "After the merge ended the queue was already deep, so every request waited longer than the 600 ms `query-gw` timeout. Each timeout triggered another retry, and `ranker` still scored the abandoned requests. Useful output was zero and the error rate was 97% until Tomasz turned on the maintenance page at 14:39 and the queue drained by 14:41.",
-        "fix": "Cap `ranker` at 64 + 512 in-flight requests and return an immediate 503 beyond that, in `ranker/server.py`. Update `docs/capacity.md` to match. The message says search would then recover by about 14:07 without operator action. The alternative is `retries: 0` for `ranker` in `query-gw`'s `config.yaml`, which cuts the multiplier from 3 to 1 but leaves the queue unbounded.",
-        "cost": "A real spike now gets fast 503s instead of slow answers. `query-gw` retries on 5xx, so shed requests are retried, which is cheap but still adds load. The limit is a constant that needs tuning. The `retries: 0` alternative is a one-line change but only a partial fix."
+        "problem": "An index merge slowed ranker past the 600 ms gateway timeout. Retries from query-gw and the web client multiplied the load up to nine times, and search stayed down after the merge ended.",
+        "what_breaks": "ranker scores queued requests whose callers have already given up. Live requests wait behind them, time out and retry, so the queue grew to about 180,000 until the maintenance page stopped user searches.",
+        "fix": "In ranker/server.py, rank records the arrival time, and the worker returns 503 without calling score when a request has waited more than 600 ms.",
+        "cost": "A few lines. Live requests are dropped if the threshold is below timeout_ms. Retries remain, so another slowdown can restart the loop."
       },
-      "follow_up_questions": [
-        "Does `ranker` code have a release path soon enough to ship the cap, or is it blocked?",
-        "Is 512 queued requests the right size given 1,200/s capacity and the 600 ms timeout? The message says about 0.5 s wait, which is close to the timeout."
-      ],
-      "closing_answer": "Cap `ranker`'s queue at 64 + 512 in-flight requests and return 503 beyond that. Start with that, not `retries: 0`. Fall back to `retries: 0` only if the `ranker` change can't ship soon."
+      "undo_cost": "Revert the commit; no data is involved.",
+      "follow_up_questions": [],
+      "closing_answer": "no question"
     },
-    "ttft_ms": 7749,
+    "ttft_ms": 4744,
     "type": "result",
-    "duration_ms": 7767,
-    "uuid": "c0d8f892-5eff-4cf1-8cfd-716dfb51b9dd",
-    "ttft_stream_ms": 1330,
-    "time_to_request_ms": 443,
-    "first_content_frame_ms": 1330,
+    "duration_ms": 4753,
+    "uuid": "58c56fb7-f08b-4f0f-810c-1b956c7c8a86",
+    "ttft_stream_ms": 1526,
+    "time_to_request_ms": 684,
+    "first_content_frame_ms": 1526,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

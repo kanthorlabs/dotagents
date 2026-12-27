@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 31383,
+  "duration_api_ms": 67531,
   "stop_reason": "end_turn",
-  "session_id": "ed13046f-fd7c-4565-9fff-4b5b63a48e3b",
-  "total_cost_usd": 0.063287,
+  "session_id": "20087ce5-afc1-41a0-9c0d-bb6571ad8485",
+  "total_cost_usd": 0.009562919999999999,
   "usage": {
     "input_tokens": 8,
-    "cache_creation_input_tokens": 4779,
-    "cache_read_input_tokens": 35050,
-    "output_tokens": 4065,
+    "cache_creation_input_tokens": 6309,
+    "cache_read_input_tokens": 48232,
+    "output_tokens": 15636,
     "output_tokens_details": {
-      "thinking_tokens": 1369
+      "thinking_tokens": 12740
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 4779,
+      "ephemeral_1h_input_tokens": 6309,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 2569,
-        "cache_read_input_tokens": 11301,
-        "cache_creation_input_tokens": 1078,
+        "output_tokens": 13370,
+        "cache_read_input_tokens": 14917,
+        "cache_creation_input_tokens": 1736,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1078
+          "ephemeral_1h_input_tokens": 1736
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
+    "claude-haiku-5-5": {
       "inputTokens": 8,
-      "outputTokens": 4065,
-      "cacheReadInputTokens": 35050,
-      "cacheCreationInputTokens": 4779,
+      "outputTokens": 15636,
+      "cacheReadInputTokens": 48232,
+      "cacheCreationInputTokens": 6309,
       "webSearchRequests": 0,
-      "costUSD": 0.063287,
+      "costUSD": 0.009562919999999999,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 1369,
+      "thinkingTokens": 12740,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 4779,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 6309,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -88,14 +88,15 @@
   "num_turns": 15,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`kestrel-billing` charged 212 subscribers twice because Berlin clocks went back on 25 October, so the 02:30 cron time happened twice. `charge_renewals` has no check for a subscription it already charged that day. Aelita recommends a guard inside the job, because it stops any double fire, not only this one.\n\n**Existing behaviour**\n\n1. `scheduler/clock.py` matches the cron string against local wall-clock time in `Europe/Berlin`.\n2. `last_fired` blocks a repeat only within `MIN_GAP_SECONDS = 60`.\n3. `billing/renewals.py` selects `renews_on <= today`. It calls `psp.charge`, then inserts a `renewal_charges` row with `settled = false`.\n4. `billing/settle.py` moves `renews_on` forward one month. It runs only at 05:00 local.\n\n**Timeline without the fix**\n\n1. At 00:30Z, local time is 02:30+0200. `charge_renewals` fires and charges 212 subscribers through `psp.charge`.\n2. At 00:45Z, `send_dunning` sends 41 emails.\n3. At 01:00Z, Berlin goes from 03:00 CEST back to 02:00 CET.\n4. At 01:30Z, local time is 02:30+0100. Cron `30 2 * * *` matches again. The last fire was 60 minutes ago, so the 60-second gap check passes.\n5. `charge_renewals` still finds the same 212 rows, because `renews_on` only moves at 05:00. It does not look at `renewal_charges`, so it charges all 212 again.\n6. At 01:45Z, `send_dunning` fires again and sends the same 41 emails.\n7. At 04:00Z, `settle_renewals` settles 424 rows, which is two per subscriber.\n8. 212 subscribers carry two identical charges dated 25 October.\n\n**Timeline with the fix**, diverges at step 5.\n\n5. `charge_renewals` tries to insert `(subscription_id, today)` for each subscription. All 212 inserts conflict with the rows from step 1, so it skips every charge and returns 0.\n6. `send_dunning` still sends 41 duplicate emails.\n7. `settle_renewals` settles 212 rows.\n8. Each subscriber pays once.\n\n**What changes**\n\n- `billing/renewals.py`: old behaviour is charge first, then insert. New behaviour is `INSERT ... ON CONFLICT DO NOTHING` first, and `psp.charge` only when the insert took effect.\n- `renewal_charges` table: add a unique index on `(subscription_id, charged_on)`. Check for existing duplicates before the migration. 25 October has 212 pairs.\n\n**Recommendation.** Aelita recommends the insert-first guard in `charge_renewals`. It makes the job safe on DST changes, scheduler restarts and manual reruns. It costs one migration. If the process dies between the insert and the charge, that subscriber is skipped until the next run. Whether Payrail accepts an idempotency key on `POST /v1/charges` is unverified, and nothing in the repo settles it. The Payrail docs would settle it, and a key would close that gap. This fix leaves the duplicate dunning emails in place.\n\n**Alternative: dedupe in the scheduler.** `scheduler/clock.py` skips a job that already fired for the same local date, or the scheduler runs jobs in UTC. This also fixes the dunning emails and needs no migration. It fails after a restart, because `last_fired` lives in memory. It becomes the primary if the duplicate emails matter more than the charge risk.\n\n**Question.** Should I implement the insert-first guard in `charge_renewals` with the unique index, or the scheduler-level dedupe? The unrecorded manual refunds from Monday 26 October are the next open item.",
-  "ttft_ms": 1428,
+  "result": "**Conclusion.** Berlin clocks went back from 03:00 to 02:00 on 25 October, so 02:30 happened twice. The scheduler fired both jobs at each 02:30 and 02:45, and nothing stopped the second run. Aelita recommends a once-per-local-day rule in `scheduler/clock.py`.\n\n**Existing behaviour**\n\n1. `schedules/charge_renewals.yaml` sets cron `30 2 * * *` in `Europe/Berlin`. `schedules/send_dunning.yaml` sets `45 2 * * *`.\n2. `scheduler/cron.py` matches the cron against wall-clock time only.\n3. `due_jobs` in `scheduler/clock.py` skips a job only when it fired less than `MIN_GAP_SECONDS` (60) ago.\n\n**Timeline without the fix**\n\n1. 00:30Z, 02:30 CEST: `charge_renewals` fires for `today` = 2026-10-25 and charges 212 subscriptions.\n2. 00:45Z: `send_dunning` fires and emails 41 customers.\n3. 01:30Z, 02:30 CET: the cron matches again. The last fire was 3600 seconds ago, so the 60-second guard lets it through.\n4. 01:31Z: `charge_renewals` fires again with the same `today`. It selects the same 212 subscriptions, because `billing/settle.py` moves `renews_on` only at 05:00.\n5. `billing/psp.py` sends no idempotency key, so Payrail creates 212 more charges. The insert in `billing/renewals.py` adds 212 more rows.\n6. 01:45Z: `send_dunning` fires again and emails the same 41 customers.\n7. 04:00Z: `settle_renewals` settles 424 rows, which is 2 \u00d7 212. Customers are charged twice for the same renewal.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. 01:30Z, 02:30 CET: the cron matches. `last_fired` shows this job ran on 2026-10-25 in Berlin, so the job is skipped.\n4. 01:31Z: no second `charge_renewals` run.\n5. No second charge reaches Payrail.\n6. 01:45Z: no second `send_dunning` run.\n7. 04:00Z: `settle_renewals` settles 212 rows, one per subscription. Each customer is charged once.\n\n**What changes**\n\n- `scheduler/clock.py`, `due_jobs`: old behaviour skips a job that fired under 60 seconds ago. New behaviour skips a job that already fired on the same local date in `job.timezone`. `MIN_GAP_SECONDS` is replaced by this check.\n- `scheduler/loop.py`: no change. It already stores each fire time in `last_fired`.\n\n**Recommendation.** Aelita recommends the same-day rule, because it removes the cause: one job can fire twice in one local day. It costs one date comparison and no new state. It can break in one case: `last_fired` lives in memory, so a restart between the two 02:30 runs fires the job twice. It is a two-way decision. Reverting `due_jobs` undoes it.\n\n**Alternative: guard the charge in billing.** `charge_renewals` skips subscriptions that already have a `renewal_charges` row for `today`, and it sends a Payrail idempotency key per subscription and day. It also covers restarts and manual reruns. It becomes the primary when those are the bigger risk. It costs one query. Payrail's key support is unverified, because the Payrail docs are not in the repo.\n\n**Alternative: fire on the first 02:30 only.** `due_jobs` skips a match when `local.fold` is 1. It is a two-line change and needs no per-job state. It becomes the primary when you want the smallest change. It covers only clock changes, not other double fires.\n\n**Dropped:** keep the 60-second guard and refund by hand. It leaves the duplicate path open for the next clock change.\n\n**Unverified.** The repo has no database, so I could not check the duplicate rows in `renewal_charges`. The refunds for the 212 duplicates still need a list from those rows. `scheduler/registry.py` is imported but missing, so I did not read `run_job`. Neither gap changes the cause.\n\n**Decision.** Aelita takes the same-day rule. **Next step.** Aelita changes `due_jobs` in `scheduler/clock.py` and adds a test for the 01:30Z case.",
+  "ttft_ms": 1331,
   "type": "result",
-  "duration_ms": 31740,
-  "uuid": "5a372199-5d74-4f32-ba47-a007a875955a",
-  "ttft_stream_ms": 1040,
-  "time_to_request_ms": 332,
-  "first_content_frame_ms": 1040,
+  "duration_ms": 67985,
+  "uuid": "d50de61e-9317-4f46-8fc7-b77d734c5b06",
+  "ttft_stream_ms": 974,
+  "time_to_request_ms": 405,
+  "first_content_frame_ms": 974,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

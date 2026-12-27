@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 18964,
+  "duration_api_ms": 23686,
   "stop_reason": "end_turn",
-  "session_id": "5b60d25a-a35b-4e0f-9e35-ce3b1fb8c5f9",
-  "total_cost_usd": 0.0342916,
+  "session_id": "b4a6029e-6a4d-4756-aa4e-02c8163929a6",
+  "total_cost_usd": 0.004101769999999999,
   "usage": {
-    "input_tokens": 6,
-    "cache_creation_input_tokens": 1863,
-    "cache_read_input_tokens": 23676,
-    "output_tokens": 2446,
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 5485,
+    "cache_read_input_tokens": 46097,
+    "output_tokens": 5086,
     "output_tokens_details": {
-      "thinking_tokens": 719
+      "thinking_tokens": 3617
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 1863,
+      "ephemeral_1h_input_tokens": 5485,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 1866,
-        "cache_read_input_tokens": 8116,
-        "cache_creation_input_tokens": 1349,
+        "output_tokens": 1842,
+        "cache_read_input_tokens": 12973,
+        "cache_creation_input_tokens": 2858,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1349
+          "ephemeral_1h_input_tokens": 2858
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
-      "inputTokens": 6,
-      "outputTokens": 2446,
-      "cacheReadInputTokens": 23676,
-      "cacheCreationInputTokens": 1863,
+    "claude-haiku-5-5": {
+      "inputTokens": 8,
+      "outputTokens": 5086,
+      "cacheReadInputTokens": 46097,
+      "cacheCreationInputTokens": 5485,
       "webSearchRequests": 0,
-      "costUSD": 0.0342916,
+      "costUSD": 0.004101769999999999,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 719,
+      "thinkingTokens": 3617,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 1863,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 5485,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -85,17 +85,18 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 7,
+  "num_turns": 8,
   "subtype": "success",
   "api_error_status": null,
-  "result": "Migration 0042 archived every paid invoice instead of only those older than 90 days. `report-builder` then filtered out the archived rows for `northwind`, so all 188 October invoices disappeared. Aelita recommends restoring the wrongly archived rows and rerunning the report.\n\n**Timeline without the fix**\n\n1. `migrations/0042_archive_paid_invoices.sql` runs on 25 Oct at 22:10 UTC. Its `WHERE status = 'paid'` has no age condition, although `migrations/README.md` says \"older than 90 days\".\n2. Every paid invoice becomes `archived`. Priya Raman's counts show 0 paid invoices left for all three tenants.\n3. `report-builder` starts on 26 Oct at 02:00 UTC. `flagd` is unreachable, so it uses cached flags that are 3 days old.\n4. `build_monthly_report` reads `hide_archived` per tenant. For `northwind` the cached value is on, so the SQL adds `AND status <> 'archived'` (`jobs/report_builder.py:10-11`).\n5. All 188 October invoices of `northwind` are `archived`, so the query returns 0 rows.\n6. The job logs `tenant=northwind invoices=0 report=ok`. The empty report counts as a success, so nothing alerts anyone.\n\n**Evidence for step 4.** `acme` and `globex` still reported 412 and 97 invoices, although 301 and 64 of theirs are archived. Those two tenants must have had the flag off. Only `northwind` had it on. The cache hides who set the flag and when, and the missing `flagd` audit log would show that. It does not change the cause, because the cached value is what the job used.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. The migration is corrected to archive only paid invoices older than 90 days. Invoices from October stay `paid`.\n3. `report-builder` runs with the same cached flags.\n4. `hide_archived` is on for `northwind`, but the October invoices are `paid`, not `archived`.\n5. The query returns 188 rows.\n6. The log reads `tenant=northwind invoices=188`.\n\n**What changes**\n\n- `migrations/0042_archive_paid_invoices.sql`: add `AND issued_at < <migration time> - INTERVAL '90 days'` to the `WHERE`.\n- `invoices` table: a one-off restore sets `status = 'paid'` for archived rows issued inside the 90-day window. Run it after you check it against a backup or the replica.\n- `jobs/report_builder.py`: no change is needed. The filter works as designed.\n\n**Recommendation.** Aelita recommends fixing the migration and restoring the data, because the bad migration is the root cause. It also hid invoices from `acme` and `globex` on every other screen that reads `status`. The risk is that rows archived before 25 Oct are restored by mistake. The date window avoids this only if nothing was archived inside the last 90 days earlier. I found no file that settles this.\n\n**Alternative: turn off `hide_archived` for `northwind`.** The report returns 188 rows again at once. It needs no data change. It costs the flag's purpose, because genuinely old archived invoices would show up again. It also needs `flagd`, which is unreachable. It becomes the primary if the restore cannot be verified in time.\n\n**Question.** Should I draft the corrected migration and the restore statement, or only the flag change for `northwind`?",
-  "ttft_ms": 1450,
+  "result": "**Conclusion:** `report-builder` counted zero invoices for `northwind` because two things combined: migration 0042 archived all of northwind's October invoices, and the job applied `hide_archived` to northwind from a 3-day-old flag cache. Each alone would not empty the report. The job still logged `report=ok`.\n\n**Timeline without the fix**\n\n1. **2026-10-25 22:10 UTC:** Migration 0042 runs `UPDATE invoices SET status = 'archived' WHERE status = 'paid'`. The SQL has no date filter, though `migrations/README.md` says it archives invoices older than 90 days (LED-301).\n2. **Migration result:** By 2026-10-26 09:00 UTC, northwind has 188 October invoices, 0 paid and 188 archived.\n3. **2026-10-26 02:00:01Z:** `report-builder` starts. It logs `flagd unreachable, using cached flags age=3d`.\n4. **Flag evaluation:** `flags.is_on(\"hide_archived\", tenant=\"northwind\")` returns true from the cache. The log supports this: acme (412) and globex (97) reported their full counts, so the flag was off for them.\n5. **Query:** `build_monthly_report` adds `AND status <> 'archived'`, which removes all 188 northwind rows.\n6. **Failure:** The job logs `tenant=northwind invoices=0 report=ok`. The report shows zero invoices for a month with 188, and nothing flags it as an error.\n\n**Unverified:** Why the cached `hide_archived` value is on for northwind. The cache is 3 days old, so the value may predate or postdate the migration. The `ledgerly` flags module and the cache file are not in this directory, so I cannot read them. Only flagd's history would show when and why the flag was set.\n\n**Question:** Can you read the cached `hide_archived` value for `northwind` on the job host?",
+  "ttft_ms": 1207,
   "type": "result",
-  "duration_ms": 19412,
-  "uuid": "dd164e7f-377b-4fc4-9905-63474fff5d60",
-  "ttft_stream_ms": 1136,
-  "time_to_request_ms": 430,
-  "first_content_frame_ms": 1136,
+  "duration_ms": 24133,
+  "uuid": "e3aac4a3-3d61-471a-b01d-ea2961dd281a",
+  "ttft_stream_ms": 1007,
+  "time_to_request_ms": 431,
+  "first_content_frame_ms": 1007,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

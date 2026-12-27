@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 18333,
+  "duration_api_ms": 41420,
   "stop_reason": "end_turn",
-  "session_id": "71db6432-891f-407d-aa4a-dd47ce000b84",
-  "total_cost_usd": 0.0349106,
+  "session_id": "1a88302b-91f2-47d6-9c9a-e241c9813874",
+  "total_cost_usd": 0.00559903,
   "usage": {
-    "input_tokens": 6,
-    "cache_creation_input_tokens": 2240,
-    "cache_read_input_tokens": 23486,
-    "output_tokens": 2359,
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 3398,
+    "cache_read_input_tokens": 46413,
+    "output_tokens": 8909,
     "output_tokens_details": {
-      "thinking_tokens": 633
+      "thinking_tokens": 6885
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 2240,
+      "ephemeral_1h_input_tokens": 3398,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 1772,
-        "cache_read_input_tokens": 8276,
-        "cache_creation_input_tokens": 1232,
+        "output_tokens": 7911,
+        "cache_read_input_tokens": 12928,
+        "cache_creation_input_tokens": 798,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1232
+          "ephemeral_1h_input_tokens": 798
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
-      "inputTokens": 6,
-      "outputTokens": 2359,
-      "cacheReadInputTokens": 23486,
-      "cacheCreationInputTokens": 2240,
+    "claude-haiku-5-5": {
+      "inputTokens": 8,
+      "outputTokens": 8909,
+      "cacheReadInputTokens": 46413,
+      "cacheCreationInputTokens": 3398,
       "webSearchRequests": 0,
-      "costUSD": 0.0349106,
+      "costUSD": 0.00559903,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 633,
+      "thinkingTokens": 6885,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 2240,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 3398,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -85,17 +85,18 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 7,
+  "num_turns": 8,
   "subtype": "success",
   "api_error_status": null,
-  "result": "Brennan Hardware's export breaks because `list_orders` sorts only by `created_at`, and `bulk_import.import_tidewater_batch` gives every order in a batch the same `created_at`. Aelita recommends adding `id` as a tie-breaker in the `ORDER BY`. It is a one-line change.\n\n**Existing behaviour**\n\n1. `import_tidewater_batch` sets one `batch_time` and inserts about 200 orders with that same `created_at` (`src/orders/bulk_import.py:5-10`).\n2. `list_orders` runs `ORDER BY created_at DESC LIMIT 50 OFFSET (page-1)*50` (`src/orders/list_orders.py:6-10`).\n3. PostgreSQL does not define the order of rows that tie on the sort key. Each page is a separate query and may order the tied rows differently.\n\n**Timeline without the fix**\n\n1. Brennan Hardware imports a Tidewater batch. Orders 9001 to 9200 all share one `created_at`.\n2. The client requests page 3. PostgreSQL sorts the ties in one arbitrary order and returns 50 of them.\n3. The client requests page 4. This is a new query, and it may sort the same ties in a different order.\n4. Page 4 repeats some ids that page 3 already returned. It also skips some ids that neither page returned.\n5. The client stops at page 25, which holds 14 rows. The row count still matches the tenant total of 1,214.\n6. The export holds 9 duplicated ids and 9 missing ids. That matches HO-212.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. The client requests page 4. The query sorts by `created_at DESC, id DESC`, so ties always come out in the same order.\n4. Page 4 starts exactly where page 3 ended. No id repeats and none is skipped.\n5. The client stops at page 25 with 14 rows.\n6. The export holds 1,214 unique orders.\n\n**What changes**\n\n- `src/orders/list_orders.py:8` old: `ORDER BY created_at DESC`. New: `ORDER BY created_at DESC, id DESC`.\n\n**Recommendation.** Aelita recommends the `id` tie-breaker. It removes the root cause, which is a non-unique sort key. `id` is the primary key, so the order is total, and the API contract stays unchanged. The cost is a sort on two columns. I found no schema or index files here, so I cannot check the existing indexes. A composite index on `(tenant_id, created_at DESC, id DESC)` keeps it fast if one is not already there. I could not run the database. The tie ordering is a documented PostgreSQL freedom, and the ticket's 9 and 9 counts fit it, but I have not reproduced it.\n\n**Alternative: keyset pagination.** The client sends the last `(created_at, id)` it saw instead of `page=N`. It beats the recommendation when orders can be created mid-export, because `OFFSET` also shifts rows then. It changes the API in `docs/api.md` and breaks existing clients. It becomes the primary if exports must be safe against live writes.\n\n**Alternative: unique `created_at` per row in `bulk_import.py`.** This fixes only new imports. Existing rows keep their ties, so I do not recommend it.\n\n**Question.** Does Aelita apply the `id` tie-breaker to `list_orders`, or do you want keyset pagination instead?",
-  "ttft_ms": 1739,
+  "result": "**Conclusion.** Orders in one Tidewater batch share one `created_at`, and `list_orders` sorts only by `created_at`. Each page request can order those tied rows differently. Aelita recommends `id DESC` as a unique tiebreaker.\n\n**Timeline without the fix**\n\n1. `import_tidewater_batch` stores about 200 orders with one shared `batch_time`, so their `created_at` values tie.\n2. Page 1 runs `ORDER BY created_at DESC LIMIT 50 OFFSET 0`. PostgreSQL may order tied rows in any order. Order X lands at position 50, the last row of page 1.\n3. Page 2 runs with `OFFSET 50`. The tied rows come out in a different order. Order X moves to position 51, and order Y moves to position 50.\n4. Page 2 returns X again. The export holds X twice.\n5. Page 2 starts at position 51, so it skips Y. Page 1 never returned Y. The export misses Y.\n6. The same swap repeats at each page boundary inside a batch. Each swap adds one duplicate and drops one order. That matches HO-212: 9 duplicates and 9 missing, with 1,214 rows in both the tenant and the file. The ticket also rules out new inserts as the cause.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. Page 1 runs `ORDER BY created_at DESC, id DESC`. Tied rows come out in `id` order on every request.\n3. Page 2 runs with `OFFSET 50` and the same order. Positions 51 to 100 hold the rows that query places there.\n4. Each order appears on exactly one page. The export matches the tenant's 1,214 orders.\n\n**What changes**\n\n- `src/orders/list_orders.py`: old `ORDER BY created_at DESC`, new `ORDER BY created_at DESC, id DESC`. Only the sort changes; the query returns the same columns.\n\n**Recommendation.** Aelita recommends the `id DESC` tiebreaker, because `id` is unique and `docs/api.md` already promises newest-first order. Its cost is a possibly slower sort on large tenants. This directory has no schema or index file, so an index on `(tenant_id, created_at, id)` is unverified. It can break a client that relied on the arbitrary order inside a batch. It is two-way: no column, row or stored format changes. Undo: revert the `ORDER BY` string.\n\n**Alternative: keyset pagination.** Replace `page=N` with a cursor on `(created_at, id)`. It stays stable when orders arrive during an export, which this ticket does not need. Its cost is a change to the `GET /orders?page=N` contract, so every client changes. It is one-way. It becomes the primary choice when exports must survive concurrent inserts.\n\n**Dropped:** per-row timestamps in `bulk_import.py`. Existing 200-row batches keep their ties, and stored `created_at` values change.\n**Dropped:** client-side dedupe. It removes the 9 duplicates but cannot restore the 9 missing orders.\n**Dropped:** change nothing. The export keeps losing orders.\n\n**Decision.** Aelita takes the `id DESC` tiebreaker. **Next step.** Aelita changes the `ORDER BY` in `src/orders/list_orders.py`, then reruns the Brennan Hardware export. Aelita cannot query the database from here, so the rerun is the check.",
+  "ttft_ms": 2925,
   "type": "result",
-  "duration_ms": 18642,
-  "uuid": "c4632452-c3be-455e-821a-e63d41bd7b41",
-  "ttft_stream_ms": 1039,
-  "time_to_request_ms": 293,
-  "first_content_frame_ms": 1039,
+  "duration_ms": 42234,
+  "uuid": "7ec4d466-96b0-45d0-b315-2f9c506adef7",
+  "ttft_stream_ms": 2530,
+  "time_to_request_ms": 806,
+  "first_content_frame_ms": 2530,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }

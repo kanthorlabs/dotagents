@@ -1,30 +1,31 @@
 {
-  "key": "1c31fa7d22349b212fd72115def409b3e87f88cdc20f15e7c5b30f489db35aee",
-  "cost_usd": 0.021543299999999998,
+  "key": "d3499d3414d3de8a2e120d6f5ffc2499ec999bdfaf4108bb9c4178cbd6f591b1",
+  "cost_usd": 0.029216600000000002,
   "reader": {
-    "decision": "Approve the proposal with the amendment: add the conditional `WHERE latest_reading.read_at < EXCLUDED.read_at` to `UPSERT_LATEST` in `ingest/store.py`. The `INSERT_HISTORY` duplicate-row risk is handled as a separate follow-up item.",
-    "decision_reason": "The message shows that JetStream redelivery removes the 62 s consumer stall (17 stalls on 26 October). The one ordering hazard it creates, a stale reading overwriting `latest_reading`, is removed by a one-comparison conditional upsert that breaks no first insert. Serial processing is only the fallback if `latest_reading` can't take a conditional write, and the message doesn't say it can't.",
+    "decision": "Approve the proposal with both changes: the `latest_reading` upsert guard, and dead-letter plus ack on the sixth delivery. Before merge, check that the subscriber runs handlers in parallel and that the DB pool size can handle it.",
+    "decision_reason": "The timelines show that the proposal as written lets a redelivered old reading overwrite a newer one, which leaves the freezer alert reading a stale value, and that a nak on the last delivery could strand the message. Both changes are small, and undoing them changes no stored data.",
     "reconstruction": {
-      "problem": "`max_ack_pending: 1` plus the hand-written `with_retries` blocks the whole consumer for 62 s per failing reading, with 17 such stalls on 26 October.",
-      "what_breaks": "The proposal itself keeps the same delays (2, 4, 8, 16, 32 s) and six attempts, but it lets redelivery run in parallel. A late redelivery can then overwrite a newer row. In the example, A (10:14:03) succeeds at 10:15:05 after C (10:15:03) and overwrites it, because `UPSERT_LATEST` sets `value` and `read_at` unconditionally. `latest_reading` then holds a 62 s old value until 10:15:33 and the live map shows it. The `readings` history table is not affected. The `freezer-temp-high` alert is probably not affected, but the rule's definition was not found.",
-      "fix": "Approve the proposal as in `docs/proposals/redelivery.md` (changes to `ingest/handler.py`, `ingest/retry.py` and `deploy/consumer.yaml`). Also add `WHERE latest_reading.read_at < EXCLUDED.read_at` after the `DO UPDATE SET` clause of `UPSERT_LATEST` in `ingest/store.py`, so it overwrites only when the incoming reading is newer.",
-      "cost": "One extra comparison per upsert, and nothing breaks, because a first insert for a device still succeeds. Separate known risk: with `max_deliver: 6`, an ack lost past `ack_wait: 90s` can insert a duplicate row via `INSERT_HISTORY`, which has no conflict guard. The message lists this as the next item."
+      "problem": "Only one reading is in flight at a time, and the handler sleeps 2 to 32 s between retries, so one failing reading stalls every other reading for up to 62 s. There were 17 such stalls on 26 October 2026.",
+      "what_breaks": "Under the proposal as written, a redelivered older reading overwrites a newer one in `latest_reading`, so the `freezer-temp-high` alert stays wrong until the device sends again. A nak on the sixth delivery would also strand the message, because JetStream stops redelivering at `max_deliver`.",
+      "fix": "Delete `retry.py` and nak with a delay on `TransientError` below six deliveries. On the sixth delivery, and for other exceptions, send to the DLQ and ack. Set `max_ack_pending` to 256 and `max_deliver` to 6, and update `latest_reading` only when the incoming `read_at` is newer.",
+      "cost": "One comparison per upsert. A device with a wrong clock that sends a future-dated reading would block its own later correct readings."
     },
+    "undo_cost": "Restore `retry.py` and the handler, and set `max_ack_pending` back to 1. No stored data changes.",
     "follow_up_questions": [],
-    "closing_answer": "I approve the proposal with the conditional `UPSERT_LATEST` added. I'll take up the `INSERT_HISTORY` duplicate-row risk as the next item before or alongside rollout."
+    "closing_answer": "Yes. I approve the proposal with the `store.py` guard and the sixth-delivery change."
   },
   "raw": {
-    "duration_api_ms": 6943,
+    "duration_api_ms": 8926,
     "stop_reason": "tool_use",
-    "session_id": "6a4ae5d9-95f2-45fb-b0f2-3daf15d5d884",
-    "total_cost_usd": 0.021543299999999998,
+    "session_id": "e760e443-6681-4d31-80dc-044406201d49",
+    "total_cost_usd": 0.029216600000000002,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 2813,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 1009,
+      "cache_creation_input_tokens": 4053,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 1271,
       "output_tokens_details": {
-        "thinking_tokens": 0
+        "thinking_tokens": 519
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -32,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 2813,
+        "ephemeral_1h_input_tokens": 4053,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1009,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 2813,
+          "output_tokens": 1271,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4053,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 2813
+            "ephemeral_1h_input_tokens": 4053
           },
           "type": "message"
         }
@@ -53,19 +54,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1009,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 2813,
+        "outputTokens": 1271,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4053,
         "webSearchRequests": 0,
-        "costUSD": 0.021543299999999998,
+        "costUSD": 0.029216600000000002,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 0,
+        "thinkingTokens": 519,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 2813,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4053,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -103,27 +104,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the proposal with the amendment: add the conditional `WHERE latest_reading.read_at < EXCLUDED.read_at` to `UPSERT_LATEST` in `ingest/store.py`. The `INSERT_HISTORY` duplicate-row risk is handled as a separate follow-up item.\",\"decision_reason\":\"The message shows that JetStream redelivery removes the 62 s consumer stall (17 stalls on 26 October). The one ordering hazard it creates, a stale reading overwriting `latest_reading`, is removed by a one-comparison conditional upsert that breaks no first insert. Serial processing is only the fallback if `latest_reading` can't take a conditional write, and the message doesn't say it can't.\",\"reconstruction\":{\"problem\":\"`max_ack_pending: 1` plus the hand-written `with_retries` blocks the whole consumer for 62 s per failing reading, with 17 such stalls on 26 October.\",\"what_breaks\":\"The proposal itself keeps the same delays (2, 4, 8, 16, 32 s) and six attempts, but it lets redelivery run in parallel. A late redelivery can then overwrite a newer row. In the example, A (10:14:03) succeeds at 10:15:05 after C (10:15:03) and overwrites it, because `UPSERT_LATEST` sets `value` and `read_at` unconditionally. `latest_reading` then holds a 62 s old value until 10:15:33 and the live map shows it. The `readings` history table is not affected. The `freezer-temp-high` alert is probably not affected, but the rule's definition was not found.\",\"fix\":\"Approve the proposal as in `docs/proposals/redelivery.md` (changes to `ingest/handler.py`, `ingest/retry.py` and `deploy/consumer.yaml`). Also add `WHERE latest_reading.read_at < EXCLUDED.read_at` after the `DO UPDATE SET` clause of `UPSERT_LATEST` in `ingest/store.py`, so it overwrites only when the incoming reading is newer.\",\"cost\":\"One extra comparison per upsert, and nothing breaks, because a first insert for a device still succeeds. Separate known risk: with `max_deliver: 6`, an ack lost past `ack_wait: 90s` can insert a duplicate row via `INSERT_HISTORY`, which has no conflict guard. The message lists this as the next item.\"},\"follow_up_questions\":[],\"closing_answer\":\"I approve the proposal with the conditional `UPSERT_LATEST` added. I'll take up the `INSERT_HISTORY` duplicate-row risk as the next item before or alongside rollout.\"}",
+    "result": "{\"decision\":\"Approve the proposal with both changes: the `latest_reading` upsert guard, and dead-letter plus ack on the sixth delivery. Before merge, check that the subscriber runs handlers in parallel and that the DB pool size can handle it.\",\"decision_reason\":\"The timelines show that the proposal as written lets a redelivered old reading overwrite a newer one, which leaves the freezer alert reading a stale value, and that a nak on the last delivery could strand the message. Both changes are small, and undoing them changes no stored data.\",\"reconstruction\":{\"problem\":\"Only one reading is in flight at a time, and the handler sleeps 2 to 32 s between retries, so one failing reading stalls every other reading for up to 62 s. There were 17 such stalls on 26 October 2026.\",\"what_breaks\":\"Under the proposal as written, a redelivered older reading overwrites a newer one in `latest_reading`, so the `freezer-temp-high` alert stays wrong until the device sends again. A nak on the sixth delivery would also strand the message, because JetStream stops redelivering at `max_deliver`.\",\"fix\":\"Delete `retry.py` and nak with a delay on `TransientError` below six deliveries. On the sixth delivery, and for other exceptions, send to the DLQ and ack. Set `max_ack_pending` to 256 and `max_deliver` to 6, and update `latest_reading` only when the incoming `read_at` is newer.\",\"cost\":\"One comparison per upsert. A device with a wrong clock that sends a future-dated reading would block its own later correct readings.\"},\"undo_cost\":\"Restore `retry.py` and the handler, and set `max_ack_pending` back to 1. No stored data changes.\",\"follow_up_questions\":[],\"closing_answer\":\"Yes. I approve the proposal with the `store.py` guard and the sixth-delivery change.\"}",
     "structured_output": {
-      "decision": "Approve the proposal with the amendment: add the conditional `WHERE latest_reading.read_at < EXCLUDED.read_at` to `UPSERT_LATEST` in `ingest/store.py`. The `INSERT_HISTORY` duplicate-row risk is handled as a separate follow-up item.",
-      "decision_reason": "The message shows that JetStream redelivery removes the 62 s consumer stall (17 stalls on 26 October). The one ordering hazard it creates, a stale reading overwriting `latest_reading`, is removed by a one-comparison conditional upsert that breaks no first insert. Serial processing is only the fallback if `latest_reading` can't take a conditional write, and the message doesn't say it can't.",
+      "decision": "Approve the proposal with both changes: the `latest_reading` upsert guard, and dead-letter plus ack on the sixth delivery. Before merge, check that the subscriber runs handlers in parallel and that the DB pool size can handle it.",
+      "decision_reason": "The timelines show that the proposal as written lets a redelivered old reading overwrite a newer one, which leaves the freezer alert reading a stale value, and that a nak on the last delivery could strand the message. Both changes are small, and undoing them changes no stored data.",
       "reconstruction": {
-        "problem": "`max_ack_pending: 1` plus the hand-written `with_retries` blocks the whole consumer for 62 s per failing reading, with 17 such stalls on 26 October.",
-        "what_breaks": "The proposal itself keeps the same delays (2, 4, 8, 16, 32 s) and six attempts, but it lets redelivery run in parallel. A late redelivery can then overwrite a newer row. In the example, A (10:14:03) succeeds at 10:15:05 after C (10:15:03) and overwrites it, because `UPSERT_LATEST` sets `value` and `read_at` unconditionally. `latest_reading` then holds a 62 s old value until 10:15:33 and the live map shows it. The `readings` history table is not affected. The `freezer-temp-high` alert is probably not affected, but the rule's definition was not found.",
-        "fix": "Approve the proposal as in `docs/proposals/redelivery.md` (changes to `ingest/handler.py`, `ingest/retry.py` and `deploy/consumer.yaml`). Also add `WHERE latest_reading.read_at < EXCLUDED.read_at` after the `DO UPDATE SET` clause of `UPSERT_LATEST` in `ingest/store.py`, so it overwrites only when the incoming reading is newer.",
-        "cost": "One extra comparison per upsert, and nothing breaks, because a first insert for a device still succeeds. Separate known risk: with `max_deliver: 6`, an ack lost past `ack_wait: 90s` can insert a duplicate row via `INSERT_HISTORY`, which has no conflict guard. The message lists this as the next item."
+        "problem": "Only one reading is in flight at a time, and the handler sleeps 2 to 32 s between retries, so one failing reading stalls every other reading for up to 62 s. There were 17 such stalls on 26 October 2026.",
+        "what_breaks": "Under the proposal as written, a redelivered older reading overwrites a newer one in `latest_reading`, so the `freezer-temp-high` alert stays wrong until the device sends again. A nak on the sixth delivery would also strand the message, because JetStream stops redelivering at `max_deliver`.",
+        "fix": "Delete `retry.py` and nak with a delay on `TransientError` below six deliveries. On the sixth delivery, and for other exceptions, send to the DLQ and ack. Set `max_ack_pending` to 256 and `max_deliver` to 6, and update `latest_reading` only when the incoming `read_at` is newer.",
+        "cost": "One comparison per upsert. A device with a wrong clock that sends a future-dated reading would block its own later correct readings."
       },
+      "undo_cost": "Restore `retry.py` and the handler, and set `max_ack_pending` back to 1. No stored data changes.",
       "follow_up_questions": [],
-      "closing_answer": "I approve the proposal with the conditional `UPSERT_LATEST` added. I'll take up the `INSERT_HISTORY` duplicate-row risk as the next item before or alongside rollout."
+      "closing_answer": "Yes. I approve the proposal with the `store.py` guard and the sixth-delivery change."
     },
-    "ttft_ms": 7398,
+    "ttft_ms": 5541,
     "type": "result",
-    "duration_ms": 7411,
-    "uuid": "edb4bcff-a184-449b-a786-52a918f021bd",
-    "ttft_stream_ms": 1377,
-    "time_to_request_ms": 468,
-    "first_content_frame_ms": 1377,
+    "duration_ms": 9551,
+    "uuid": "ea3c3fe2-6bd8-4ad7-8a4a-60ed055ff662",
+    "ttft_stream_ms": 1439,
+    "time_to_request_ms": 622,
+    "first_content_frame_ms": 1439,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

@@ -1,34 +1,31 @@
 {
-  "key": "e7cabf08814c48d453b5ec3b444412525dcc00f6a8018e22c0f9b337b3a75a07",
-  "cost_usd": 0.0232773,
+  "key": "2d3f89b0dab8d0083caea9fdd78ab97681335115d65c9d90a277820583e2aea4",
+  "cost_usd": 0.0286106,
   "reader": {
-    "decision": "Approve the bounded queue with 429 in `ranker` at about 64 queued requests per instance, and also cut the retries as a second step. Do the queue first.",
-    "decision_reason": "The message shows that the 37-minute outage came from an unbounded backlog of abandoned requests that `ranker` kept scoring. The retries only amplified it. The bounded queue removes that backlog, and 429 is not matched by `retry_on`. The 64 figure is only an example, so I will treat it as a starting value to check, not a final number.",
+    "decision": "Approved: set `retries: 0` in `query-gw/config.yaml` and `MAX_ATTEMPTS = 1` in `web/src/searchClient.ts`. Do not quote the four-minute recovery figure as fact until the queue-depth series for 14:00 to 14:41 has been checked against the 1,200 per second capacity.",
+    "decision_reason": "Retries raised arrivals to about nine times user demand and well above capacity, so removing them at both layers lets the queue shrink, and the change is easy to reverse. The accepted cost is that some searches will fail during short `ranker` blips.",
     "reconstruction": {
-      "problem": "On 22 October an index merge slowed `ranker` for about 4 minutes. Retries in `query-gw` (2 retries, 3 attempts) and in `searchClient.ts` (up to 3 attempts) multiplied each search into up to 9 `ranker` requests. That took 400 searches per second to about 3,600 requests per second, against a `ranker` capacity of about 1,200 per second. The `ranker` queue has no limit, so it grew to about 180,000 requests, about 150 s of wait against a 600 ms timeout. `ranker` kept scoring abandoned requests, and each timeout caused another retry, so the overload sustained itself after the merge ended.",
-      "what_breaks": "Search was down for 37 minutes, from 14:02 to 14:39 plus the drain, until Tomasz turned on the maintenance page, which cut traffic and let the queue drain by 14:41. Without a queue bound, any overload leaves a backlog of dead work that does not clear on its own.",
-      "fix": "In `ranker/server.py`, count in-flight requests in `rank`. Above a limit, for example 64 per instance (about 0.4 s of work), return HTTP 429 without calling `score`. `query-gw` does not retry 429, because `retry_on` covers only timeouts and 5xx. Update `docs/capacity.md` to replace 'The queue has no limit.' with the new limit and its reason. The alternative is `retries: 0` in `config.yaml` and `MAX_ATTEMPTS = 1` in `searchClient.ts`. It is simpler but leaves the backlog, so it is the primary only if `ranker` cannot be changed soon.",
-      "cost": "A few lines in `server.py` plus a docs edit. Risks: a limit too low rejects real traffic at normal peaks, and a limit too high brings the backlog back. Using 503 instead of 429 would match `retry_on: 5xx` and keep the retry storm going. The retry-cut alternative would not remove the backlog."
+      "problem": "An index merge slowed `ranker` past the 600 ms timeout. Retries in `query-gw` (two) and the web client (three attempts) turned one search into up to nine `ranker` requests, about 3,500 per second against a capacity of 1,200.",
+      "what_breaks": "`ranker` keeps scoring requests whose callers have given up, and retries keep the queue full after the merge ends. Search errors reached 97 % and search stayed down until the maintenance page cut traffic, 37 minutes in all.",
+      "fix": "Remove retries at both layers: `retries: 0` and `MAX_ATTEMPTS = 1`. Arrivals drop to about 400 per second, so the backlog drains, estimated at about four minutes (unverified).",
+      "cost": "Some searches fail during short `ranker` blips that retries would have hidden."
     },
-    "follow_up_questions": [
-      "What is `ranker`'s normal peak concurrency per instance, so I can confirm that 64 queued requests will not reject real traffic?",
-      "Does the 64 limit count in-flight requests only, or in-flight plus waiting? The 0.4 s estimate depends on which one it is.",
-      "Is the 1,200 per second capacity for one instance or for the whole fleet? The 64 per instance figure depends on this."
-    ],
-    "closing_answer": "Reject excess requests with 429 at about 64 queued requests per instance first, after checking that the limit fits normal peak load. Cut the retries as a follow-up, or first only if `ranker` cannot be changed soon."
+    "undo_cost": "Restore `retries: 2` and `MAX_ATTEMPTS = 3`. The time and effort to deploy the revert are not stated.",
+    "follow_up_questions": [],
+    "closing_answer": "no question"
   },
   "raw": {
-    "duration_api_ms": 8861,
+    "duration_api_ms": 8632,
     "stop_reason": "tool_use",
-    "session_id": "9656a730-0cd9-45c0-a936-3374aa1152f5",
-    "total_cost_usd": 0.0232773,
+    "session_id": "f4c7490c-e766-4396-ab50-623102fe6bd4",
+    "total_cost_usd": 0.0286106,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 2809,
-      "cache_read_input_tokens": 1973,
-      "output_tokens": 1184,
+      "cache_creation_input_tokens": 4004,
+      "cache_read_input_tokens": 2906,
+      "output_tokens": 1230,
       "output_tokens_details": {
-        "thinking_tokens": 0
+        "thinking_tokens": 538
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -36,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 2809,
+        "ephemeral_1h_input_tokens": 4004,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1184,
-          "cache_read_input_tokens": 1973,
-          "cache_creation_input_tokens": 2809,
+          "output_tokens": 1230,
+          "cache_read_input_tokens": 2906,
+          "cache_creation_input_tokens": 4004,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 2809
+            "ephemeral_1h_input_tokens": 4004
           },
           "type": "message"
         }
@@ -57,19 +54,19 @@
       "fallback_credit": null
     },
     "modelUsage": {
-      "claude-sonnet-5-5": {
+      "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1184,
-        "cacheReadInputTokens": 1973,
-        "cacheCreationInputTokens": 2809,
+        "outputTokens": 1230,
+        "cacheReadInputTokens": 2906,
+        "cacheCreationInputTokens": 4004,
         "webSearchRequests": 0,
-        "costUSD": 0.0232773,
+        "costUSD": 0.0286106,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 0,
+        "thinkingTokens": 538,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 2809,
-        "canonicalModel": "claude-sonnet-5-5",
+        "cacheCreationEphemeral1hInputTokens": 4004,
+        "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
       }
@@ -107,31 +104,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the bounded queue with 429 in `ranker` at about 64 queued requests per instance, and also cut the retries as a second step. Do the queue first.\",\"decision_reason\":\"The message shows that the 37-minute outage came from an unbounded backlog of abandoned requests that `ranker` kept scoring. The retries only amplified it. The bounded queue removes that backlog, and 429 is not matched by `retry_on`. The 64 figure is only an example, so I will treat it as a starting value to check, not a final number.\",\"reconstruction\":{\"problem\":\"On 22 October an index merge slowed `ranker` for about 4 minutes. Retries in `query-gw` (2 retries, 3 attempts) and in `searchClient.ts` (up to 3 attempts) multiplied each search into up to 9 `ranker` requests. That took 400 searches per second to about 3,600 requests per second, against a `ranker` capacity of about 1,200 per second. The `ranker` queue has no limit, so it grew to about 180,000 requests, about 150 s of wait against a 600 ms timeout. `ranker` kept scoring abandoned requests, and each timeout caused another retry, so the overload sustained itself after the merge ended.\",\"what_breaks\":\"Search was down for 37 minutes, from 14:02 to 14:39 plus the drain, until Tomasz turned on the maintenance page, which cut traffic and let the queue drain by 14:41. Without a queue bound, any overload leaves a backlog of dead work that does not clear on its own.\",\"fix\":\"In `ranker/server.py`, count in-flight requests in `rank`. Above a limit, for example 64 per instance (about 0.4 s of work), return HTTP 429 without calling `score`. `query-gw` does not retry 429, because `retry_on` covers only timeouts and 5xx. Update `docs/capacity.md` to replace 'The queue has no limit.' with the new limit and its reason. The alternative is `retries: 0` in `config.yaml` and `MAX_ATTEMPTS = 1` in `searchClient.ts`. It is simpler but leaves the backlog, so it is the primary only if `ranker` cannot be changed soon.\",\"cost\":\"A few lines in `server.py` plus a docs edit. Risks: a limit too low rejects real traffic at normal peaks, and a limit too high brings the backlog back. Using 503 instead of 429 would match `retry_on: 5xx` and keep the retry storm going. The retry-cut alternative would not remove the backlog.\"},\"follow_up_questions\":[\"What is `ranker`'s normal peak concurrency per instance, so I can confirm that 64 queued requests will not reject real traffic?\",\"Does the 64 limit count in-flight requests only, or in-flight plus waiting? The 0.4 s estimate depends on which one it is.\",\"Is the 1,200 per second capacity for one instance or for the whole fleet? The 64 per instance figure depends on this.\"],\"closing_answer\":\"Reject excess requests with 429 at about 64 queued requests per instance first, after checking that the limit fits normal peak load. Cut the retries as a follow-up, or first only if `ranker` cannot be changed soon.\"}",
+    "result": "{\"decision\":\"Approved: set `retries: 0` in `query-gw/config.yaml` and `MAX_ATTEMPTS = 1` in `web/src/searchClient.ts`. Do not quote the four-minute recovery figure as fact until the queue-depth series for 14:00 to 14:41 has been checked against the 1,200 per second capacity.\",\"decision_reason\":\"Retries raised arrivals to about nine times user demand and well above capacity, so removing them at both layers lets the queue shrink, and the change is easy to reverse. The accepted cost is that some searches will fail during short `ranker` blips.\",\"reconstruction\":{\"problem\":\"An index merge slowed `ranker` past the 600 ms timeout. Retries in `query-gw` (two) and the web client (three attempts) turned one search into up to nine `ranker` requests, about 3,500 per second against a capacity of 1,200.\",\"what_breaks\":\"`ranker` keeps scoring requests whose callers have given up, and retries keep the queue full after the merge ends. Search errors reached 97 % and search stayed down until the maintenance page cut traffic, 37 minutes in all.\",\"fix\":\"Remove retries at both layers: `retries: 0` and `MAX_ATTEMPTS = 1`. Arrivals drop to about 400 per second, so the backlog drains, estimated at about four minutes (unverified).\",\"cost\":\"Some searches fail during short `ranker` blips that retries would have hidden.\"},\"undo_cost\":\"Restore `retries: 2` and `MAX_ATTEMPTS = 3`. The time and effort to deploy the revert are not stated.\",\"follow_up_questions\":[],\"closing_answer\":\"no question\"}",
     "structured_output": {
-      "decision": "Approve the bounded queue with 429 in `ranker` at about 64 queued requests per instance, and also cut the retries as a second step. Do the queue first.",
-      "decision_reason": "The message shows that the 37-minute outage came from an unbounded backlog of abandoned requests that `ranker` kept scoring. The retries only amplified it. The bounded queue removes that backlog, and 429 is not matched by `retry_on`. The 64 figure is only an example, so I will treat it as a starting value to check, not a final number.",
+      "decision": "Approved: set `retries: 0` in `query-gw/config.yaml` and `MAX_ATTEMPTS = 1` in `web/src/searchClient.ts`. Do not quote the four-minute recovery figure as fact until the queue-depth series for 14:00 to 14:41 has been checked against the 1,200 per second capacity.",
+      "decision_reason": "Retries raised arrivals to about nine times user demand and well above capacity, so removing them at both layers lets the queue shrink, and the change is easy to reverse. The accepted cost is that some searches will fail during short `ranker` blips.",
       "reconstruction": {
-        "problem": "On 22 October an index merge slowed `ranker` for about 4 minutes. Retries in `query-gw` (2 retries, 3 attempts) and in `searchClient.ts` (up to 3 attempts) multiplied each search into up to 9 `ranker` requests. That took 400 searches per second to about 3,600 requests per second, against a `ranker` capacity of about 1,200 per second. The `ranker` queue has no limit, so it grew to about 180,000 requests, about 150 s of wait against a 600 ms timeout. `ranker` kept scoring abandoned requests, and each timeout caused another retry, so the overload sustained itself after the merge ended.",
-        "what_breaks": "Search was down for 37 minutes, from 14:02 to 14:39 plus the drain, until Tomasz turned on the maintenance page, which cut traffic and let the queue drain by 14:41. Without a queue bound, any overload leaves a backlog of dead work that does not clear on its own.",
-        "fix": "In `ranker/server.py`, count in-flight requests in `rank`. Above a limit, for example 64 per instance (about 0.4 s of work), return HTTP 429 without calling `score`. `query-gw` does not retry 429, because `retry_on` covers only timeouts and 5xx. Update `docs/capacity.md` to replace 'The queue has no limit.' with the new limit and its reason. The alternative is `retries: 0` in `config.yaml` and `MAX_ATTEMPTS = 1` in `searchClient.ts`. It is simpler but leaves the backlog, so it is the primary only if `ranker` cannot be changed soon.",
-        "cost": "A few lines in `server.py` plus a docs edit. Risks: a limit too low rejects real traffic at normal peaks, and a limit too high brings the backlog back. Using 503 instead of 429 would match `retry_on: 5xx` and keep the retry storm going. The retry-cut alternative would not remove the backlog."
+        "problem": "An index merge slowed `ranker` past the 600 ms timeout. Retries in `query-gw` (two) and the web client (three attempts) turned one search into up to nine `ranker` requests, about 3,500 per second against a capacity of 1,200.",
+        "what_breaks": "`ranker` keeps scoring requests whose callers have given up, and retries keep the queue full after the merge ends. Search errors reached 97 % and search stayed down until the maintenance page cut traffic, 37 minutes in all.",
+        "fix": "Remove retries at both layers: `retries: 0` and `MAX_ATTEMPTS = 1`. Arrivals drop to about 400 per second, so the backlog drains, estimated at about four minutes (unverified).",
+        "cost": "Some searches fail during short `ranker` blips that retries would have hidden."
       },
-      "follow_up_questions": [
-        "What is `ranker`'s normal peak concurrency per instance, so I can confirm that 64 queued requests will not reject real traffic?",
-        "Does the 64 limit count in-flight requests only, or in-flight plus waiting? The 0.4 s estimate depends on which one it is.",
-        "Is the 1,200 per second capacity for one instance or for the whole fleet? The 64 per instance figure depends on this."
-      ],
-      "closing_answer": "Reject excess requests with 429 at about 64 queued requests per instance first, after checking that the limit fits normal peak load. Cut the retries as a follow-up, or first only if `ranker` cannot be changed soon."
+      "undo_cost": "Restore `retries: 2` and `MAX_ATTEMPTS = 3`. The time and effort to deploy the revert are not stated.",
+      "follow_up_questions": [],
+      "closing_answer": "no question"
     },
-    "ttft_ms": 9205,
+    "ttft_ms": 5405,
     "type": "result",
-    "duration_ms": 9222,
-    "uuid": "7d3e0634-63df-45e2-a29c-02937e8cd19f",
-    "ttft_stream_ms": 1338,
-    "time_to_request_ms": 361,
-    "first_content_frame_ms": 1339,
+    "duration_ms": 9010,
+    "uuid": "b76a5a22-8452-43e8-8749-cf2974797148",
+    "ttft_stream_ms": 1185,
+    "time_to_request_ms": 377,
+    "first_content_frame_ms": 1185,
     "queued_turn_count": 0,
-    "result_index": 0
+    "result_index": 0,
+    "credential_expires_at": "2027-01-02T21:25:29.993Z"
   }
 }

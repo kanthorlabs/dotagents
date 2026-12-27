@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 19334,
+  "duration_api_ms": 58050,
   "stop_reason": "end_turn",
-  "session_id": "98fa4578-7ab5-4a96-9296-319896886e33",
-  "total_cost_usd": 0.0433445,
+  "session_id": "adfa6157-ec8b-411d-9bdc-8b6b5e3a8b9d",
+  "total_cost_usd": 0.00814231,
   "usage": {
-    "input_tokens": 10,
-    "cache_creation_input_tokens": 3556,
-    "cache_read_input_tokens": 42905,
-    "output_tokens": 2481,
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 4580,
+    "cache_read_input_tokens": 47451,
+    "output_tokens": 13502,
     "output_tokens_details": {
-      "thinking_tokens": 248
+      "thinking_tokens": 11103
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 3556,
+      "ephemeral_1h_input_tokens": 4580,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 1552,
-        "cache_read_input_tokens": 9902,
-        "cache_creation_input_tokens": 1299,
+        "output_tokens": 12145,
+        "cache_read_input_tokens": 13642,
+        "cache_creation_input_tokens": 1327,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 1299
+          "ephemeral_1h_input_tokens": 1327
         },
         "type": "message"
       }
@@ -38,19 +38,19 @@
     "fallback_credit": null
   },
   "modelUsage": {
-    "claude-sonnet-5-5": {
-      "inputTokens": 10,
-      "outputTokens": 2481,
-      "cacheReadInputTokens": 42905,
-      "cacheCreationInputTokens": 3556,
+    "claude-haiku-5-5": {
+      "inputTokens": 8,
+      "outputTokens": 13502,
+      "cacheReadInputTokens": 47451,
+      "cacheCreationInputTokens": 4580,
       "webSearchRequests": 0,
-      "costUSD": 0.0433445,
+      "costUSD": 0.00814231,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 248,
+      "thinkingTokens": 11103,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 3556,
-      "canonicalModel": "claude-sonnet-5-5",
+      "cacheCreationEphemeral1hInputTokens": 4580,
+      "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
     }
@@ -85,17 +85,18 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 10,
+  "num_turns": 9,
   "subtype": "success",
   "api_error_status": null,
-  "result": "`plugin_env` copies the whole runner environment and removes only three named secrets. Any secret added later reaches every plugin. Aelita recommends an allowlist in `runner/spawn.py` instead of your two-name denylist, because the denylist still leaves `BILLING_WEBHOOK_SECRET` exposed.\n\n**Timeline without the fix**\n\n1. Ops adds `STRIPE_API_KEY` to `deploy/runner.env` on 2 October. The file already holds `SENTRY_DSN` and `BILLING_WEBHOOK_SECRET`.\n2. `run_plugin` calls `plugin_env`. It copies `os.environ` and pops only `AWS_SECRET_ACCESS_KEY`, `DATABASE_URL` and `GITHUB_TOKEN`.\n3. The `feed-fetch` plugin starts with `STRIPE_API_KEY`, `SENTRY_DSN` and `BILLING_WEBHOOK_SECRET` in its environment.\n4. A customer sends a `feed-fetch` request with `debug` set. `plugins/feed-fetch/main.py:14` prints `dict(os.environ)` to stderr.\n5. The customer pastes that stderr into a public support ticket on 24 October. Selin Aydin reports it as INC-57.\n6. The key is rotated on 24 October. Your two-name fix would stop this repeat, but `BILLING_WEBHOOK_SECRET` would still leak the same way.\n\n**Timeline with the fix**, diverges at step 2.\n\n2. `plugin_env` builds a new dict. It keeps only `PATH`, `HOME`, `LANG`, `HTTPS_PROXY` and every `TINKERBOX_*` variable.\n3. The `feed-fetch` plugin starts with no secrets in its environment.\n4. The `debug` request still prints the environment. The output holds only the allowed variables.\n5. The customer has nothing sensitive to paste.\n6. A secret added to `deploy/runner.env` next month stays hidden by default.\n\n**What changes**\n\n- `runner/spawn.py`: delete `DENYLIST` and the pop loop. Add `ALLOWED = {\"PATH\", \"HOME\", \"LANG\", \"HTTPS_PROXY\"}`. `plugin_env` returns `{k: v for k, v in os.environ.items() if k in ALLOWED or k.startswith(\"TINKERBOX_\")}`. The `TINKERBOX_PLUGIN_DIR` assignment stays.\n- `plugins/feed-fetch/main.py`: no change is required. Line 14 is harmless once the environment is clean.\n\n**Recommendation.** Aelita recommends the allowlist. It removes the root cause, which is inheriting everything by default. The contract in `docs/plugin-contract.md` says plugins read `TINKERBOX_*`. The existing plugins need only `HOME` (`pdf-stamp`), `HTTPS_PROXY` (`feed-fetch`) and `PATH` (`qpdf`). The cost is that a plugin needing another variable fails until someone adds it to `ALLOWED`. I checked the three plugins in the repo. I have not checked any plugin outside it.\n\n**Alternative: extend the denylist.** Add `STRIPE_API_KEY`, `SENTRY_DSN` and `BILLING_WEBHOOK_SECRET` to `DENYLIST`. It is a one-line change and cannot break a plugin. It becomes the primary if third-party plugins in `/srv/tinkerbox/plugins` are known to rely on unlisted variables. It leaves this class of leak open.\n\n**Alternative: remove the debug dump.** Delete `plugins/feed-fetch/main.py:14`. It closes this one path. Other plugins can still print their environment.\n\n**Question.** Do you approve the allowlist in `plugin_env`, or do you want the extended denylist because plugins outside this repo need other variables?",
-  "ttft_ms": 1597,
+  "result": "`plugin_env` in `runner/spawn.py` copies the whole runner environment into every plugin, and `feed-fetch` prints that environment when `debug` is set. Aelita recommends an allowlist in `plugin_env` instead of a longer denylist.\n\n**Existing behaviour**\n\n1. `plugin_env` copies all of `os.environ` into the plugin environment, in `runner/spawn.py:11`.\n2. It removes only the three names in `DENYLIST`: `AWS_SECRET_ACCESS_KEY`, `DATABASE_URL` and `GITHUB_TOKEN`, in `runner/spawn.py:7` and `:12-13`.\n3. `feed-fetch` prints `dict(os.environ)` to stderr when the request sets `debug`, in `plugins/feed-fetch/main.py:13-14`.\n\n**Timeline without the fix**\n\n1. On 2 October, `STRIPE_API_KEY` joins the runner environment for the billing worker, in `deploy/runner.env:8`.\n2. A customer sends a `feed-fetch` request with `debug` set.\n3. `plugin_env` passes `STRIPE_API_KEY` and `SENTRY_DSN` through. Neither name is in `DENYLIST`.\n4. `feed-fetch` prints the full environment to stderr.\n5. The customer pastes stderr into a public ticket. The live Stripe key is now public.\n\n**Timeline with the fix**, diverges at step 3.\n\n3. `plugin_env` starts from an empty environment. It copies only the allowed names. `STRIPE_API_KEY` and `SENTRY_DSN` are not copied.\n4. `feed-fetch` prints only the allowed names to stderr.\n5. The ticket holds `PATH`, `HOME`, `LANG` and `HTTPS_PROXY`, and no secret.\n\n**What changes**\n\n- `runner/spawn.py` `plugin_env`: old behaviour copies all of `os.environ`, then pops the names in `DENYLIST`. New behaviour copies only `PATH`, `HOME`, `LANG`, `HTTPS_PROXY` and names that start with `TINKERBOX_`, then sets `TINKERBOX_PLUGIN_DIR`. `DENYLIST` is replaced by that allowlist.\n\n**Rotation gap.** The incident names only `STRIPE_API_KEY`. The same dump would also hold `SENTRY_DSN` and `BILLING_WEBHOOK_SECRET`, which is in `deploy/runner.env:10`. The incident does not say either was rotated.\n\n**Recommendation.** Aelita recommends the allowlist, because the leak starts with copying the whole environment by default. A denylist covers only the secrets someone remembered. The allowlist costs one list of names. A plugin that reads a variable outside the list breaks until that name is added. The three plugins here read `HTTPS_PROXY`, `HOME` and `TINKERBOX_CSV_DELIMITER`, so none breaks in this repo. The repo has no billing worker, so it cannot show whether that worker reads `STRIPE_API_KEY` through `plugin_env`. A secret named with the `TINKERBOX_` prefix would also pass. This is one-way, because a tighter rule on who reads secrets counts as a change. Undoing it restores the leak and any variable removed from plugins.\n\n**Alternative: denylist with every secret name.** Add `STRIPE_API_KEY`, `SENTRY_DSN` and `BILLING_WEBHOOK_SECRET` to `DENYLIST`. It becomes primary if a plugin outside this repo reads a variable the allowlist would drop. Its cost is an edit for each new secret, and a missed name leaks. It is one-way by the same test.\n\n**Alternative: remove the debug dump.** Delete the `print` in `plugins/feed-fetch/main.py:13-14`. It closes this output path, but debugging loses the environment view. It becomes primary if the runner must keep passing every variable to plugins. It is one-way, since debug users lose a feature.\n\n**Dropped:** your plan, adding `STRIPE_API_KEY` and `SENTRY_DSN` to `DENYLIST`. It stops two of the three exposed secrets. `BILLING_WEBHOOK_SECRET` still reaches the dump, and each new secret leaks again.\n\n**Dropped:** change nothing. The dump keeps every secret.\n\nDo you approve the allowlist in `plugin_env`, or do you pick the denylist with all three names?",
+  "ttft_ms": 1800,
   "type": "result",
-  "duration_ms": 19683,
-  "uuid": "2e7cc607-6eb5-4425-bb76-361db2939dcf",
-  "ttft_stream_ms": 1254,
-  "time_to_request_ms": 290,
-  "first_content_frame_ms": 1254,
+  "duration_ms": 58736,
+  "uuid": "a5500936-be4b-4540-bb97-2bc192f01171",
+  "ttft_stream_ms": 1401,
+  "time_to_request_ms": 675,
+  "first_content_frame_ms": 1401,
   "queued_turn_count": 0,
-  "result_index": 0
+  "result_index": 0,
+  "credential_expires_at": "2027-01-02T21:25:29.993Z"
 }
