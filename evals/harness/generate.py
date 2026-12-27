@@ -10,7 +10,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 SUITE = Path(os.environ["EVAL_SUITE"]).resolve()
 CASES = SUITE / os.environ.get("EVAL_CASES", "cases")
+BASE = SUITE / f"{CASES.name}-base"
 CONFIG = json.loads((SUITE / "suite.json").read_text())
+MODEL = os.environ.get("EVAL_MODEL", CONFIG["model"])
+EFFORT = os.environ.get("EVAL_EFFORT", CONFIG["effort"])
 POOL = 6
 BUDGET_USD = "1.00"
 TIMEOUT_SECONDS = 900
@@ -18,7 +21,7 @@ TIMEOUT_SECONDS = 900
 
 def command(skill_path, prompt):
     return [
-        "claude", "-p", "--safe-mode", "--model", CONFIG["model"], "--effort", CONFIG["effort"],
+        "claude", "-p", "--safe-mode", "--model", MODEL, "--effort", EFFORT,
         "--no-session-persistence", "--permission-prompts", "none",
         "--tools", CONFIG["tools"], "--output-format", "json",
         "--max-budget-usd", BUDGET_USD,
@@ -42,6 +45,8 @@ def generate(skill_path, case_dir, target):
     prompt = (case_dir / "prompt.md").read_text()
     workspace = Path(tempfile.mkdtemp(prefix=f"{SUITE.name}-eval-"))
     try:
+        if BASE.is_dir():
+            shutil.copytree(BASE, workspace, dirs_exist_ok=True)
         fixture = case_dir / "fixture"
         if fixture.is_dir():
             shutil.copytree(fixture, workspace, dirs_exist_ok=True)
@@ -73,8 +78,8 @@ def main():
         "skill_path": os.path.relpath(skill_path, REPO),
         "skill_lines": len(skill_path.read_text().splitlines()),
         "repeats": repeats,
-        "model": CONFIG["model"],
-        "effort": CONFIG["effort"],
+        "model": MODEL,
+        "effort": EFFORT,
     }
     (out_dir / "run.json").write_text(json.dumps(meta, indent=2))
     jobs = []
