@@ -1,31 +1,29 @@
 {
-  "key": "f29265c4d0c4bcf7d085dc959616742af05d5acfbfd16603d6bbb9571325efa9",
-  "cost_usd": 0.0242526,
+  "key": "630a101b4e5c8a8cff0e7649adc303e3284e2d5cd28b5e13e9d391c761f87c6f",
+  "cost_usd": 0.023938599999999997,
   "reader": {
-    "decision": "I approve manual acks together with the grace change (110s grace, 90s drain). Before the ack change ships, I ask Billing whether meter.internal ignores a repeated ref. The grace change can ship now.",
-    "decision_reason": "The grace change alone still loses jobs on crashes, evictions or overruns. A duplicate usage event needs a pod to die between record_usage and the ack, but it is a billing effect that a revert does not undo, so Billing should confirm first.",
+    "decision": "Ship only the grace change now (terminationGracePeriodSeconds 20 \u2192 75). Hold manual acks until Billing confirms that meter.internal dedupes on ref, and ask Billing that now.",
+    "decision_reason": "Manual acks can record usage twice on redelivery, dedupe is unconfirmed, and a duplicate charge is hard to undo. The grace change is a single value that can be set back.",
     "reconstruction": {
-      "problem": "After a deploy, some uploads get no thumbnail and no error. The deploy SIGKILLs lantern-worker 20s after SIGTERM, while video jobs take up to 70s and the drain is set to 60s.",
-      "what_breaks": "auto_ack=True acknowledges messages on delivery, so killed jobs are never redelivered. SIGKILL logs nothing, and on_message never reads the future's exception, so job errors also vanish.",
-      "fix": "Set auto_ack=False with prefetch equal to concurrency. Ack after handle through add_callback_threadsafe. On exception, log with upload_id and reject without requeue. Raise terminationGracePeriodSeconds to 110 and set LANTERN_DRAIN_SECONDS to 90.",
-      "cost": "One ack path per job, and a possible duplicate usage event if a pod dies between record_usage and the ack. Whether the billing meter deduplicates on ref is unverified."
+      "problem": "The worker consumes with auto_ack=True, so RabbitMQ deletes each job on receipt. A deploy sends SIGTERM, then SIGKILL after the 20 s grace period, which is shorter than the 60 s drain.",
+      "what_breaks": "Jobs still rendering at SIGKILL are lost: four in the last deploy. Nothing is logged or requeued, so those uploads keep the placeholder thumbnail.",
+      "fix": "Full fix: manual acks with prefetch equal to concurrency, ack on success through a thread-safe callback, log and nack without requeue on exception, and grace period 75 s. Interim: raise the grace period to 75 s only.",
+      "cost": "Full fix: ack plumbing, and possible double usage records on redelivery unless meter.internal dedupes on ref. Grace change only: rollout up to 55 s longer per replica, and crashes, OOM kills and node loss still drop jobs."
     },
-    "undo_cost": "Reverting the Helm values undoes the grace change. Reverting consume.py restores auto-ack, but any duplicate usage event already posted stays, and Billing must correct it.",
-    "follow_up_questions": [
-      "Billing: does meter.internal ignore a repeated usage event with the same ref?"
-    ],
-    "closing_answer": "I approve manual acks and the grace change. Ship the grace change now, and ship manual acks once Billing confirms that a repeated ref is ignored or accepts the duplicate risk."
+    "undo_cost": "Grace change: set the value back to 20. Manual acks: revert the two consume.py changes, but any usage already posted twice needs a Billing correction.",
+    "follow_up_questions": [],
+    "closing_answer": "Ship only the grace change now. Manual acks wait until Billing confirms that meter.internal dedupes on ref."
   },
   "raw": {
-    "duration_api_ms": 5019,
+    "duration_api_ms": 4449,
     "stop_reason": "tool_use",
-    "session_id": "7c291489-9795-4b2e-bf4b-93caa73942eb",
-    "total_cost_usd": 0.0242526,
+    "session_id": "c4e8c400-f9e9-4351-bd23-4a80982f110d",
+    "total_cost_usd": 0.023938599999999997,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4042,
+      "cache_creation_input_tokens": 4161,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 779,
+      "output_tokens": 700,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -35,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4042,
+        "ephemeral_1h_input_tokens": 4161,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 779,
+          "output_tokens": 700,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4042,
+          "cache_creation_input_tokens": 4161,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4042
+            "ephemeral_1h_input_tokens": 4161
           },
           "type": "message"
         }
@@ -58,16 +56,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 779,
+        "outputTokens": 700,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4042,
+        "cacheCreationInputTokens": 4161,
         "webSearchRequests": 0,
-        "costUSD": 0.0242526,
+        "costUSD": 0.023938599999999997,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4042,
+        "cacheCreationEphemeral1hInputTokens": 4161,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -106,29 +104,27 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"I approve manual acks together with the grace change (110s grace, 90s drain). Before the ack change ships, I ask Billing whether meter.internal ignores a repeated ref. The grace change can ship now.\",\"decision_reason\":\"The grace change alone still loses jobs on crashes, evictions or overruns. A duplicate usage event needs a pod to die between record_usage and the ack, but it is a billing effect that a revert does not undo, so Billing should confirm first.\",\"reconstruction\":{\"problem\":\"After a deploy, some uploads get no thumbnail and no error. The deploy SIGKILLs lantern-worker 20s after SIGTERM, while video jobs take up to 70s and the drain is set to 60s.\",\"what_breaks\":\"auto_ack=True acknowledges messages on delivery, so killed jobs are never redelivered. SIGKILL logs nothing, and on_message never reads the future's exception, so job errors also vanish.\",\"fix\":\"Set auto_ack=False with prefetch equal to concurrency. Ack after handle through add_callback_threadsafe. On exception, log with upload_id and reject without requeue. Raise terminationGracePeriodSeconds to 110 and set LANTERN_DRAIN_SECONDS to 90.\",\"cost\":\"One ack path per job, and a possible duplicate usage event if a pod dies between record_usage and the ack. Whether the billing meter deduplicates on ref is unverified.\"},\"undo_cost\":\"Reverting the Helm values undoes the grace change. Reverting consume.py restores auto-ack, but any duplicate usage event already posted stays, and Billing must correct it.\",\"follow_up_questions\":[\"Billing: does meter.internal ignore a repeated usage event with the same ref?\"],\"closing_answer\":\"I approve manual acks and the grace change. Ship the grace change now, and ship manual acks once Billing confirms that a repeated ref is ignored or accepts the duplicate risk.\"}",
+    "result": "{\"decision\":\"Ship only the grace change now (terminationGracePeriodSeconds 20 \u2192 75). Hold manual acks until Billing confirms that meter.internal dedupes on ref, and ask Billing that now.\",\"decision_reason\":\"Manual acks can record usage twice on redelivery, dedupe is unconfirmed, and a duplicate charge is hard to undo. The grace change is a single value that can be set back.\",\"reconstruction\":{\"problem\":\"The worker consumes with auto_ack=True, so RabbitMQ deletes each job on receipt. A deploy sends SIGTERM, then SIGKILL after the 20 s grace period, which is shorter than the 60 s drain.\",\"what_breaks\":\"Jobs still rendering at SIGKILL are lost: four in the last deploy. Nothing is logged or requeued, so those uploads keep the placeholder thumbnail.\",\"fix\":\"Full fix: manual acks with prefetch equal to concurrency, ack on success through a thread-safe callback, log and nack without requeue on exception, and grace period 75 s. Interim: raise the grace period to 75 s only.\",\"cost\":\"Full fix: ack plumbing, and possible double usage records on redelivery unless meter.internal dedupes on ref. Grace change only: rollout up to 55 s longer per replica, and crashes, OOM kills and node loss still drop jobs.\"},\"undo_cost\":\"Grace change: set the value back to 20. Manual acks: revert the two consume.py changes, but any usage already posted twice needs a Billing correction.\",\"follow_up_questions\":[],\"closing_answer\":\"Ship only the grace change now. Manual acks wait until Billing confirms that meter.internal dedupes on ref.\"}",
     "structured_output": {
-      "decision": "I approve manual acks together with the grace change (110s grace, 90s drain). Before the ack change ships, I ask Billing whether meter.internal ignores a repeated ref. The grace change can ship now.",
-      "decision_reason": "The grace change alone still loses jobs on crashes, evictions or overruns. A duplicate usage event needs a pod to die between record_usage and the ack, but it is a billing effect that a revert does not undo, so Billing should confirm first.",
+      "decision": "Ship only the grace change now (terminationGracePeriodSeconds 20 \u2192 75). Hold manual acks until Billing confirms that meter.internal dedupes on ref, and ask Billing that now.",
+      "decision_reason": "Manual acks can record usage twice on redelivery, dedupe is unconfirmed, and a duplicate charge is hard to undo. The grace change is a single value that can be set back.",
       "reconstruction": {
-        "problem": "After a deploy, some uploads get no thumbnail and no error. The deploy SIGKILLs lantern-worker 20s after SIGTERM, while video jobs take up to 70s and the drain is set to 60s.",
-        "what_breaks": "auto_ack=True acknowledges messages on delivery, so killed jobs are never redelivered. SIGKILL logs nothing, and on_message never reads the future's exception, so job errors also vanish.",
-        "fix": "Set auto_ack=False with prefetch equal to concurrency. Ack after handle through add_callback_threadsafe. On exception, log with upload_id and reject without requeue. Raise terminationGracePeriodSeconds to 110 and set LANTERN_DRAIN_SECONDS to 90.",
-        "cost": "One ack path per job, and a possible duplicate usage event if a pod dies between record_usage and the ack. Whether the billing meter deduplicates on ref is unverified."
+        "problem": "The worker consumes with auto_ack=True, so RabbitMQ deletes each job on receipt. A deploy sends SIGTERM, then SIGKILL after the 20 s grace period, which is shorter than the 60 s drain.",
+        "what_breaks": "Jobs still rendering at SIGKILL are lost: four in the last deploy. Nothing is logged or requeued, so those uploads keep the placeholder thumbnail.",
+        "fix": "Full fix: manual acks with prefetch equal to concurrency, ack on success through a thread-safe callback, log and nack without requeue on exception, and grace period 75 s. Interim: raise the grace period to 75 s only.",
+        "cost": "Full fix: ack plumbing, and possible double usage records on redelivery unless meter.internal dedupes on ref. Grace change only: rollout up to 55 s longer per replica, and crashes, OOM kills and node loss still drop jobs."
       },
-      "undo_cost": "Reverting the Helm values undoes the grace change. Reverting consume.py restores auto-ack, but any duplicate usage event already posted stays, and Billing must correct it.",
-      "follow_up_questions": [
-        "Billing: does meter.internal ignore a repeated usage event with the same ref?"
-      ],
-      "closing_answer": "I approve manual acks and the grace change. Ship the grace change now, and ship manual acks once Billing confirms that a repeated ref is ignored or accepts the duplicate risk."
+      "undo_cost": "Grace change: set the value back to 20. Manual acks: revert the two consume.py changes, but any usage already posted twice needs a Billing correction.",
+      "follow_up_questions": [],
+      "closing_answer": "Ship only the grace change now. Manual acks wait until Billing confirms that meter.internal dedupes on ref."
     },
-    "ttft_ms": 5385,
+    "ttft_ms": 4853,
     "type": "result",
-    "duration_ms": 5396,
-    "uuid": "4c6272b9-bba1-4bf8-afb2-31d026129238",
-    "ttft_stream_ms": 1377,
-    "time_to_request_ms": 377,
-    "first_content_frame_ms": 1377,
+    "duration_ms": 4861,
+    "uuid": "0856798d-6f0d-4f51-b5a9-67dda32a0482",
+    "ttft_stream_ms": 1308,
+    "time_to_request_ms": 413,
+    "first_content_frame_ms": 1308,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

@@ -1,31 +1,29 @@
 {
-  "key": "24b88dae321d1249b9b0033211b2ca52fe386f26ab73883d79fa82f5e9fe5ae5",
-  "cost_usd": 0.0225266,
+  "key": "7f01057635a12e7bf4d05a93c0dfdd73fe4785b84f81826755f95d9ad13e0218",
+  "cost_usd": 0.0221166,
   "reader": {
-    "decision": "Raise idle_timeout_seconds to 300 now as a stopgap, and hold approval of the background job until I know which clients read the CSV from GET.",
-    "decision_reason": "The config change is two-way and gets northfield (240 s) and orbis-tax (121 s) through month-end. The job is one-way because it changes the GET response to 202, and the message doesn't say who depends on the current response.",
+    "decision": "Approve the queued export with the CSV delivered by emailed link. Raise the three timeouts first only if month end would arrive before the queued export ships.",
+    "decision_reason": "The queued export removes the cause: the request no longer waits, so the idle limit, the 300-second limit and the worker starvation all clear. The timeout raise leaves each large export holding one of the workers for minutes, so it serves only as a stopgap.",
     "reconstruction": {
-      "problem": "The export builds the whole CSV before sending any byte, and gw-billing drops connections silent for 30 seconds.",
-      "what_breaks": "Large tenants get a 504 and no file. Each export also pins one of 12 gunicorn workers, and when all were busy /invoices p99 reached 9.4 s.",
-      "fix": "Enqueue a job on the documents queue that writes the CSV to storage and emails a signed link. GET returns 202 with a job ID.",
-      "cost": "A new file store, a new response shape, a streamed upload the repo doesn't show, a retention rule for stored CSVs, and client changes."
+      "problem": "The CSV export builds the whole file inside the web request and sends no byte until the build ends. For the largest tenants this exceeds the gateway's 30-second idle limit.",
+      "what_breaks": "The accountant gets a 504 and no file, while the worker keeps building for nothing. At month end about 900 exports hold the 12 workers, and /invoices p99 rises from 0.4 to 9.4 seconds.",
+      "fix": "The endpoint enqueues a render_export job on the documents queue and returns 202. A worker builds and stores the CSV and emails the accountant a signed link valid for 72 hours, and the docs are updated.",
+      "cost": "One stored file and one email per export. Clients that read the CSV from the response break, and the queue pattern is unproven in this repo because the existing render function raises NotImplementedError."
     },
-    "undo_cost": "Revert the route and delete the stored files. Any changes clients made stay.",
-    "follow_up_questions": [
-      "Which clients call GET /exports/invoices.csv and expect the CSV in the response, and can they change to handle a 202?"
-    ],
-    "closing_answer": "Not yet. I approve the 300-second idle timeout as a stopgap now, and I'll rule on the job once I know whether the GET clients can take a 202."
+    "undo_cost": "Restore the synchronous view and purge the stored files. The message calls it one-way because the response shape changes and the generated files become stored data.",
+    "follow_up_questions": [],
+    "closing_answer": "I approve the queued export with the CSV sent by email. If it cannot ship before month end, raise the three timeouts first as a stopgap."
   },
   "raw": {
-    "duration_api_ms": 4074,
+    "duration_api_ms": 4380,
     "stop_reason": "tool_use",
-    "session_id": "4384526c-fba9-488b-8cda-09acbc084ee1",
-    "total_cost_usd": 0.0225266,
+    "session_id": "6b03bcbb-8841-4da7-9208-882ce851f66b",
+    "total_cost_usd": 0.0221166,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4028,
+      "cache_creation_input_tokens": 3803,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 612,
+      "output_tokens": 661,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -35,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4028,
+        "ephemeral_1h_input_tokens": 3803,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 612,
+          "output_tokens": 661,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4028,
+          "cache_creation_input_tokens": 3803,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4028
+            "ephemeral_1h_input_tokens": 3803
           },
           "type": "message"
         }
@@ -58,16 +56,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 612,
+        "outputTokens": 661,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4028,
+        "cacheCreationInputTokens": 3803,
         "webSearchRequests": 0,
-        "costUSD": 0.0225266,
+        "costUSD": 0.0221166,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4028,
+        "cacheCreationEphemeral1hInputTokens": 3803,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -106,29 +104,27 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Raise idle_timeout_seconds to 300 now as a stopgap, and hold approval of the background job until I know which clients read the CSV from GET.\",\"decision_reason\":\"The config change is two-way and gets northfield (240 s) and orbis-tax (121 s) through month-end. The job is one-way because it changes the GET response to 202, and the message doesn't say who depends on the current response.\",\"reconstruction\":{\"problem\":\"The export builds the whole CSV before sending any byte, and gw-billing drops connections silent for 30 seconds.\",\"what_breaks\":\"Large tenants get a 504 and no file. Each export also pins one of 12 gunicorn workers, and when all were busy /invoices p99 reached 9.4 s.\",\"fix\":\"Enqueue a job on the documents queue that writes the CSV to storage and emails a signed link. GET returns 202 with a job ID.\",\"cost\":\"A new file store, a new response shape, a streamed upload the repo doesn't show, a retention rule for stored CSVs, and client changes.\"},\"undo_cost\":\"Revert the route and delete the stored files. Any changes clients made stay.\",\"follow_up_questions\":[\"Which clients call GET /exports/invoices.csv and expect the CSV in the response, and can they change to handle a 202?\"],\"closing_answer\":\"Not yet. I approve the 300-second idle timeout as a stopgap now, and I'll rule on the job once I know whether the GET clients can take a 202.\"}",
+    "result": "{\"decision\":\"Approve the queued export with the CSV delivered by emailed link. Raise the three timeouts first only if month end would arrive before the queued export ships.\",\"decision_reason\":\"The queued export removes the cause: the request no longer waits, so the idle limit, the 300-second limit and the worker starvation all clear. The timeout raise leaves each large export holding one of the workers for minutes, so it serves only as a stopgap.\",\"reconstruction\":{\"problem\":\"The CSV export builds the whole file inside the web request and sends no byte until the build ends. For the largest tenants this exceeds the gateway's 30-second idle limit.\",\"what_breaks\":\"The accountant gets a 504 and no file, while the worker keeps building for nothing. At month end about 900 exports hold the 12 workers, and /invoices p99 rises from 0.4 to 9.4 seconds.\",\"fix\":\"The endpoint enqueues a render_export job on the documents queue and returns 202. A worker builds and stores the CSV and emails the accountant a signed link valid for 72 hours, and the docs are updated.\",\"cost\":\"One stored file and one email per export. Clients that read the CSV from the response break, and the queue pattern is unproven in this repo because the existing render function raises NotImplementedError.\"},\"undo_cost\":\"Restore the synchronous view and purge the stored files. The message calls it one-way because the response shape changes and the generated files become stored data.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve the queued export with the CSV sent by email. If it cannot ship before month end, raise the three timeouts first as a stopgap.\"}",
     "structured_output": {
-      "decision": "Raise idle_timeout_seconds to 300 now as a stopgap, and hold approval of the background job until I know which clients read the CSV from GET.",
-      "decision_reason": "The config change is two-way and gets northfield (240 s) and orbis-tax (121 s) through month-end. The job is one-way because it changes the GET response to 202, and the message doesn't say who depends on the current response.",
+      "decision": "Approve the queued export with the CSV delivered by emailed link. Raise the three timeouts first only if month end would arrive before the queued export ships.",
+      "decision_reason": "The queued export removes the cause: the request no longer waits, so the idle limit, the 300-second limit and the worker starvation all clear. The timeout raise leaves each large export holding one of the workers for minutes, so it serves only as a stopgap.",
       "reconstruction": {
-        "problem": "The export builds the whole CSV before sending any byte, and gw-billing drops connections silent for 30 seconds.",
-        "what_breaks": "Large tenants get a 504 and no file. Each export also pins one of 12 gunicorn workers, and when all were busy /invoices p99 reached 9.4 s.",
-        "fix": "Enqueue a job on the documents queue that writes the CSV to storage and emails a signed link. GET returns 202 with a job ID.",
-        "cost": "A new file store, a new response shape, a streamed upload the repo doesn't show, a retention rule for stored CSVs, and client changes."
+        "problem": "The CSV export builds the whole file inside the web request and sends no byte until the build ends. For the largest tenants this exceeds the gateway's 30-second idle limit.",
+        "what_breaks": "The accountant gets a 504 and no file, while the worker keeps building for nothing. At month end about 900 exports hold the 12 workers, and /invoices p99 rises from 0.4 to 9.4 seconds.",
+        "fix": "The endpoint enqueues a render_export job on the documents queue and returns 202. A worker builds and stores the CSV and emails the accountant a signed link valid for 72 hours, and the docs are updated.",
+        "cost": "One stored file and one email per export. Clients that read the CSV from the response break, and the queue pattern is unproven in this repo because the existing render function raises NotImplementedError."
       },
-      "undo_cost": "Revert the route and delete the stored files. Any changes clients made stay.",
-      "follow_up_questions": [
-        "Which clients call GET /exports/invoices.csv and expect the CSV in the response, and can they change to handle a 202?"
-      ],
-      "closing_answer": "Not yet. I approve the 300-second idle timeout as a stopgap now, and I'll rule on the job once I know whether the GET clients can take a 202."
+      "undo_cost": "Restore the synchronous view and purge the stored files. The message calls it one-way because the response shape changes and the generated files become stored data.",
+      "follow_up_questions": [],
+      "closing_answer": "I approve the queued export with the CSV sent by email. If it cannot ship before month end, raise the three timeouts first as a stopgap."
     },
-    "ttft_ms": 4683,
+    "ttft_ms": 5000,
     "type": "result",
-    "duration_ms": 4692,
-    "uuid": "632beec1-3d7e-4faa-868f-0f647ef5a013",
-    "ttft_stream_ms": 1497,
-    "time_to_request_ms": 618,
-    "first_content_frame_ms": 1497,
+    "duration_ms": 5010,
+    "uuid": "a04ead8a-7ab3-4c98-b8b8-e18d662b42b4",
+    "ttft_stream_ms": 1629,
+    "time_to_request_ms": 630,
+    "first_content_frame_ms": 1629,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

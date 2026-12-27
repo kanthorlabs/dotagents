@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 28783,
+  "duration_api_ms": 27383,
   "stop_reason": "end_turn",
-  "session_id": "f4f3f8b4-d94b-47d2-a69a-4783ff59712d",
-  "total_cost_usd": 0.00475314,
+  "session_id": "55380eb6-fc47-4489-8ff5-9fcb943e24b9",
+  "total_cost_usd": 0.0045287,
   "usage": {
     "input_tokens": 8,
-    "cache_creation_input_tokens": 6632,
-    "cache_read_input_tokens": 44994,
-    "output_tokens": 5952,
+    "cache_creation_input_tokens": 5264,
+    "cache_read_input_tokens": 45510,
+    "output_tokens": 6040,
     "output_tokens_details": {
-      "thinking_tokens": 4406
+      "thinking_tokens": 4544
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 6632,
+      "ephemeral_1h_input_tokens": 5264,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 1953,
-        "cache_read_input_tokens": 12843,
-        "cache_creation_input_tokens": 3413,
+        "output_tokens": 3673,
+        "cache_read_input_tokens": 12982,
+        "cache_creation_input_tokens": 2027,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 3413
+          "ephemeral_1h_input_tokens": 2027
         },
         "type": "message"
       }
@@ -40,16 +40,16 @@
   "modelUsage": {
     "claude-haiku-5-5": {
       "inputTokens": 8,
-      "outputTokens": 5952,
-      "cacheReadInputTokens": 44994,
-      "cacheCreationInputTokens": 6632,
+      "outputTokens": 6040,
+      "cacheReadInputTokens": 45510,
+      "cacheCreationInputTokens": 5264,
       "webSearchRequests": 0,
-      "costUSD": 0.00475314,
+      "costUSD": 0.0045287,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 4406,
+      "thinkingTokens": 4544,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 6632,
+      "cacheCreationEphemeral1hInputTokens": 5264,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -85,17 +85,17 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 8,
+  "num_turns": 9,
   "subtype": "success",
   "api_error_status": null,
-  "result": "**Conclusion:** Migration 0042 archived every paid invoice, and `report-builder` then filtered out archived invoices for `northwind` because the cached `hide_archived` flag was on. The 0 rows came from that filter, and the job logged success because an empty result is not an error.\n\n**Timeline without the fix**\n\n1. 2026-10-25 22:10 UTC: migration 0042 runs `UPDATE invoices SET status = 'archived' WHERE status = 'paid'` (`migrations/0042_archive_paid_invoices.sql:2-4`). It has no 90-day condition, although the README says it should (`migrations/README.md:1`).\n2. All 188 October invoices for `northwind` become archived. `acme` and `globex` lose their paid invoices the same way.\n3. 2026-10-26 02:00:01 UTC: `report-builder` starts. `flagd` is unreachable, so it uses flags cached 3 days ago (`logs/report-builder-2026-10-26.log:2`).\n4. For `northwind`, the cached `hide_archived` is on. `build_monthly_report` appends `AND status <> 'archived'` (`jobs/report_builder.py:10-11`).\n5. The query matches 0 rows, so `render` returns `count: 0` (`jobs/report_builder.py:17`). The log records `invoices=0 report=ok` (`logs/report-builder-2026-10-26.log:4`).\n\n**Why only `northwind`:** `acme` (412 issued, 301 archived) and `globex` (97 issued, 64 archived) report their full counts. Their flag must be off. The code has no other tenant-specific input, and the date range is the same for every tenant.\n\n**Unverified:** The job does not log flag values. I inferred the `northwind` flag value from the 0 count, the code, and the data. This is strong, but not read directly. The `ledgerly.flags` module is not in this directory, so I could not read how the cache works. Why the flag is on for `northwind` in the cache, and what `flagd` says now, would need the `flagd` audit log. That log is not needed to explain the empty October report.\n\n**Next step:** No fix is applied. Re-running the report for `northwind` depends on the cached flag and the migration, and both need a decision from you.",
-  "ttft_ms": 1212,
+  "result": "**Conclusion.** The migration archived all of northwind's paid invoices, and the report then filtered out every archived invoice. The filter ran because of a 3-day-old flag cache, which I could not verify.\n\n**Timeline**\n\n1. `migrations/0042_archive_paid_invoices.sql` runs at 2026-10-25 22:10 UTC. It sets every `paid` invoice to `archived`. The SQL has no 90-day filter, but `migrations/README.md` says the migration should archive only invoices older than 90 days.\n2. Northwind's 188 October invoices become `archived`. No `paid` invoices remain for any tenant (`logs/invoice-counts-2026-10-26.txt`).\n3. At 2026-10-26 02:00:01 UTC, `report-builder` finds `flagd` unreachable. It falls back to flags cached 3 days earlier.\n4. The cached value of `hide_archived` for `northwind` is on. This is inferred, not read: the cache is not in this directory. Acme (412 rows) and globex (97 rows) come back unfiltered, so the flag is off for them. Northwind is the only tenant that could have been filtered.\n5. `build_monthly_report` adds `AND status <> 'archived'` for northwind. All 188 October rows are removed.\n6. The job logs `tenant=northwind invoices=0 report=ok`. The October report for northwind shows zero invoices, though 188 were issued, and no warning is raised.\n\n**Close.** The cause of step 4 is unverified. Can someone read the cached value of `hide_archived` for `northwind` on the host that ran the 02:00 job?",
+  "ttft_ms": 1250,
   "type": "result",
-  "duration_ms": 29198,
-  "uuid": "c712670e-12bf-466a-9943-de33d7aaa794",
-  "ttft_stream_ms": 1102,
-  "time_to_request_ms": 406,
-  "first_content_frame_ms": 1102,
+  "duration_ms": 27769,
+  "uuid": "33dcd61b-7f74-4a9e-b314-54279abb3bb0",
+  "ttft_stream_ms": 1086,
+  "time_to_request_ms": 376,
+  "first_content_frame_ms": 1086,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

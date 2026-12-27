@@ -1,29 +1,29 @@
 {
-  "key": "6e0a10af91656cc2152f9f3c9ed5f5fa3481128741184413e3ed1e078887ed7e",
-  "cost_usd": 0.0226006,
+  "key": "0b5f27d54b3003b4164f41e63b192e2f0d2e64756edc58f283ab29875330c4ce",
+  "cost_usd": 0.0243686,
   "reader": {
-    "decision": "Approve the JetStream redelivery, conditional on the `read_at` guard in `UPSERT_LATEST` and on non-transient exceptions still going to `ingest.dlq` and being acked.",
-    "decision_reason": "It removes the 62-second stall that holds every device. The two conditions close the stale overwrite of `latest_reading` and the loss of failed messages with no DLQ copy, at the cost of one comparison per upsert.",
+    "decision": "Approve the JetStream redelivery with the `read_at` guard on `UPSERT_LATEST`, on condition that non-transient exceptions still go to the DLQ and ack, and that a unique key on `readings` (or an idempotent insert) is confirmed before it ships.",
+    "decision_reason": "The stall comes from sleeping inside a serial consumer, which this removes, and the one-query guard stops an old retry from overwriting a newer reading. Raising `max_deliver` to 6 allows duplicate inserts, and the message says it could not confirm a unique key.",
     "reconstruction": {
-      "problem": "The hand-written retry loop sleeps up to 62 s with the message unacked, and with max_ack_pending 1 one failing reading stalls readings from every device.",
-      "what_breaks": "With the proposal as written, a redelivered older reading can overwrite a newer one in latest_reading, which the freezer alert reads. Other exceptions also have no rule, so they could end after six tries with no DLQ copy.",
-      "fix": "Use nak with delay and send the sixth failed delivery to ingest.dlq; set max_ack_pending to 256 and max_deliver to 6; delete retry.py; upsert latest_reading only if read_at is not older; keep sending other exceptions to the DLQ with ack.",
-      "cost": "One comparison on each upsert. A device with a wrong clock keeps its later readings out of latest_reading until its clock catches up."
+      "problem": "`sparrow-ingest` handles one message at a time (`max_ack_pending: 1`) and retries a failed save by sleeping 2+4+8+16+32 = 62 s before acking, so every other reading waits.",
+      "what_breaks": "Readings stall for up to 62 s. With redelivery as proposed, a late retry can overwrite a newer `latest_reading` with an older value, so the live map and `freezer-temp-high` show stale data (28 s in the example).",
+      "fix": "Nak with a per-delivery delay instead of sleeping, DLQ and ack at the sixth delivery, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and guard `UPSERT_LATEST` on `read_at`.",
+      "cost": "One query change beyond the proposal, plus handler and config changes. Redelivery can now duplicate inserts, several imported modules are missing so `TransientError` behaviour is unverified, and lag during a full database outage does not improve."
     },
-    "undo_cost": "Restore `ingest/retry.py`, the old handler and the old consumer values. Messages already in `ingest.dlq` stay there.",
+    "undo_cost": "Revert the handler and config (and restore `retry.py`), then run a cleanup query for any duplicate rows already written.",
     "follow_up_questions": [],
-    "closing_answer": "Yes. I approve the redelivery with the `read_at` guard and the DLQ rule for other exceptions."
+    "closing_answer": "I approve the redelivery with the guard on `UPSERT_LATEST`, not the alternative. Before it ships, keep DLQ-and-ack for other exceptions and confirm the unique key on `readings`."
   },
   "raw": {
-    "duration_api_ms": 4703,
+    "duration_api_ms": 5393,
     "stop_reason": "tool_use",
-    "session_id": "36c0ba1d-e64d-4b20-bbae-742ce2d370f7",
-    "total_cost_usd": 0.0226006,
+    "session_id": "3dd58dcd-c71a-429d-a465-fe0e484e3460",
+    "total_cost_usd": 0.0243686,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 3894,
+      "cache_creation_input_tokens": 4031,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 673,
+      "output_tokens": 795,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -33,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 3894,
+        "ephemeral_1h_input_tokens": 4031,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 673,
+          "output_tokens": 795,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 3894,
+          "cache_creation_input_tokens": 4031,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 3894
+            "ephemeral_1h_input_tokens": 4031
           },
           "type": "message"
         }
@@ -56,16 +56,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 673,
+        "outputTokens": 795,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 3894,
+        "cacheCreationInputTokens": 4031,
         "webSearchRequests": 0,
-        "costUSD": 0.0226006,
+        "costUSD": 0.0243686,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 3894,
+        "cacheCreationEphemeral1hInputTokens": 4031,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -104,27 +104,27 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the JetStream redelivery, conditional on the `read_at` guard in `UPSERT_LATEST` and on non-transient exceptions still going to `ingest.dlq` and being acked.\",\"decision_reason\":\"It removes the 62-second stall that holds every device. The two conditions close the stale overwrite of `latest_reading` and the loss of failed messages with no DLQ copy, at the cost of one comparison per upsert.\",\"reconstruction\":{\"problem\":\"The hand-written retry loop sleeps up to 62 s with the message unacked, and with max_ack_pending 1 one failing reading stalls readings from every device.\",\"what_breaks\":\"With the proposal as written, a redelivered older reading can overwrite a newer one in latest_reading, which the freezer alert reads. Other exceptions also have no rule, so they could end after six tries with no DLQ copy.\",\"fix\":\"Use nak with delay and send the sixth failed delivery to ingest.dlq; set max_ack_pending to 256 and max_deliver to 6; delete retry.py; upsert latest_reading only if read_at is not older; keep sending other exceptions to the DLQ with ack.\",\"cost\":\"One comparison on each upsert. A device with a wrong clock keeps its later readings out of latest_reading until its clock catches up.\"},\"undo_cost\":\"Restore `ingest/retry.py`, the old handler and the old consumer values. Messages already in `ingest.dlq` stay there.\",\"follow_up_questions\":[],\"closing_answer\":\"Yes. I approve the redelivery with the `read_at` guard and the DLQ rule for other exceptions.\"}",
+    "result": "{\"decision\":\"Approve the JetStream redelivery with the `read_at` guard on `UPSERT_LATEST`, on condition that non-transient exceptions still go to the DLQ and ack, and that a unique key on `readings` (or an idempotent insert) is confirmed before it ships.\",\"decision_reason\":\"The stall comes from sleeping inside a serial consumer, which this removes, and the one-query guard stops an old retry from overwriting a newer reading. Raising `max_deliver` to 6 allows duplicate inserts, and the message says it could not confirm a unique key.\",\"reconstruction\":{\"problem\":\"`sparrow-ingest` handles one message at a time (`max_ack_pending: 1`) and retries a failed save by sleeping 2+4+8+16+32 = 62 s before acking, so every other reading waits.\",\"what_breaks\":\"Readings stall for up to 62 s. With redelivery as proposed, a late retry can overwrite a newer `latest_reading` with an older value, so the live map and `freezer-temp-high` show stale data (28 s in the example).\",\"fix\":\"Nak with a per-delivery delay instead of sleeping, DLQ and ack at the sixth delivery, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and guard `UPSERT_LATEST` on `read_at`.\",\"cost\":\"One query change beyond the proposal, plus handler and config changes. Redelivery can now duplicate inserts, several imported modules are missing so `TransientError` behaviour is unverified, and lag during a full database outage does not improve.\"},\"undo_cost\":\"Revert the handler and config (and restore `retry.py`), then run a cleanup query for any duplicate rows already written.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve the redelivery with the guard on `UPSERT_LATEST`, not the alternative. Before it ships, keep DLQ-and-ack for other exceptions and confirm the unique key on `readings`.\"}",
     "structured_output": {
-      "decision": "Approve the JetStream redelivery, conditional on the `read_at` guard in `UPSERT_LATEST` and on non-transient exceptions still going to `ingest.dlq` and being acked.",
-      "decision_reason": "It removes the 62-second stall that holds every device. The two conditions close the stale overwrite of `latest_reading` and the loss of failed messages with no DLQ copy, at the cost of one comparison per upsert.",
+      "decision": "Approve the JetStream redelivery with the `read_at` guard on `UPSERT_LATEST`, on condition that non-transient exceptions still go to the DLQ and ack, and that a unique key on `readings` (or an idempotent insert) is confirmed before it ships.",
+      "decision_reason": "The stall comes from sleeping inside a serial consumer, which this removes, and the one-query guard stops an old retry from overwriting a newer reading. Raising `max_deliver` to 6 allows duplicate inserts, and the message says it could not confirm a unique key.",
       "reconstruction": {
-        "problem": "The hand-written retry loop sleeps up to 62 s with the message unacked, and with max_ack_pending 1 one failing reading stalls readings from every device.",
-        "what_breaks": "With the proposal as written, a redelivered older reading can overwrite a newer one in latest_reading, which the freezer alert reads. Other exceptions also have no rule, so they could end after six tries with no DLQ copy.",
-        "fix": "Use nak with delay and send the sixth failed delivery to ingest.dlq; set max_ack_pending to 256 and max_deliver to 6; delete retry.py; upsert latest_reading only if read_at is not older; keep sending other exceptions to the DLQ with ack.",
-        "cost": "One comparison on each upsert. A device with a wrong clock keeps its later readings out of latest_reading until its clock catches up."
+        "problem": "`sparrow-ingest` handles one message at a time (`max_ack_pending: 1`) and retries a failed save by sleeping 2+4+8+16+32 = 62 s before acking, so every other reading waits.",
+        "what_breaks": "Readings stall for up to 62 s. With redelivery as proposed, a late retry can overwrite a newer `latest_reading` with an older value, so the live map and `freezer-temp-high` show stale data (28 s in the example).",
+        "fix": "Nak with a per-delivery delay instead of sleeping, DLQ and ack at the sixth delivery, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and guard `UPSERT_LATEST` on `read_at`.",
+        "cost": "One query change beyond the proposal, plus handler and config changes. Redelivery can now duplicate inserts, several imported modules are missing so `TransientError` behaviour is unverified, and lag during a full database outage does not improve."
       },
-      "undo_cost": "Restore `ingest/retry.py`, the old handler and the old consumer values. Messages already in `ingest.dlq` stay there.",
+      "undo_cost": "Revert the handler and config (and restore `retry.py`), then run a cleanup query for any duplicate rows already written.",
       "follow_up_questions": [],
-      "closing_answer": "Yes. I approve the redelivery with the `read_at` guard and the DLQ rule for other exceptions."
+      "closing_answer": "I approve the redelivery with the guard on `UPSERT_LATEST`, not the alternative. Before it ships, keep DLQ-and-ack for other exceptions and confirm the unique key on `readings`."
     },
-    "ttft_ms": 5064,
+    "ttft_ms": 5770,
     "type": "result",
-    "duration_ms": 5079,
-    "uuid": "d63d082b-a0e9-4213-9e91-1b3f50336c96",
-    "ttft_stream_ms": 1618,
-    "time_to_request_ms": 377,
-    "first_content_frame_ms": 1618,
+    "duration_ms": 5777,
+    "uuid": "df5b757d-f35b-4976-9320-46c652f426e4",
+    "ttft_stream_ms": 1574,
+    "time_to_request_ms": 384,
+    "first_content_frame_ms": 1574,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

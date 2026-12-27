@@ -1,31 +1,31 @@
 {
-  "key": "ed216debf8ff13d39b7b57928173198723e759b0a350c2bc29bef2d104dad187",
-  "cost_usd": 0.0281906,
+  "key": "b2057561ce7699da94a7275290c09f35bfd6de9a0bd3e7a54caec91c74e2e3f8",
+  "cost_usd": 0.0238926,
   "reader": {
-    "decision": "Approve the proposal, on condition that the `read_at` guard on `UPSERT_LATEST` in `ingest/store.py` ships in the same change.",
-    "decision_reason": "It removes the stalls that block every device's readings, and the one-line guard stops a retried old reading from overwriting the newer value that `freezer-temp-high` reads. I accept the remaining risk of duplicate rows in `readings` after a crash between save and ack.",
+    "decision": "Approve the proposal with the `latest_reading` guard. Before merge, someone must check that `ingest/nats.py` dispatches concurrently and that `readings` has a unique key on `(device_id, read_at)`.",
+    "decision_reason": "Redelivery removes the head-of-line stall, and the one-line guard stops a late retry from overwriting a newer reading with an older one. The two unverified facts are cheap to check and gate the merge, not the approval.",
     "reconstruction": {
-      "problem": "The retry loop sleeps inside the handler for up to 62 seconds while only one message can be in flight, so one failing reading stalls every device. On 26 October, 17 such stalls took failover lag to 41,200 messages.",
-      "what_breaks": "Moving to redelivery as proposed lets other readings overtake a failing one. If it fails for more than 30 seconds, it saves after a newer reading and overwrites `latest_reading` with the stale value, so the freezer temperature alert can miss a high temperature.",
-      "fix": "Use `nak` with delay and send to `ingest.dlq` at delivery 6, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and add `WHERE latest_reading.read_at < EXCLUDED.read_at` to `UPSERT_LATEST`.",
-      "cost": "One query change. Delivery becomes at-least-once, so a crash before the ack can add a duplicate row to `readings`."
+      "problem": "In `sparrow-ingest`, the hand-written retry loop with `max_ack_pending: 1` blocks every other device's reading for 62 s while one save keeps failing; this happened 17 times on 26 October.",
+      "what_breaks": "All readings queue behind the failing one. With the proposal as written, a late retry of an older reading would also overwrite a newer value in `latest_reading`, so the live map and `freezer-temp-high` would read stale data.",
+      "fix": "Use JetStream redelivery with `nak(delay)`, raise `max_ack_pending` to 256 and `max_deliver` to 6, send to the DLQ on the sixth delivery, delete `ingest/retry.py`, and add a `read_at` guard to `UPSERT_LATEST`.",
+      "cost": "Up to 256 readings in flight and history rows written out of order. A possible duplicate history row if there is no unique key. No gain if dispatch is not concurrent. The failover backlog is not reduced."
     },
-    "undo_cost": "Restore `retry.py` and set both consumer values back to 1. The stalls return, and any duplicate rows already written stay.",
+    "undo_cost": "Revert the three files and redeploy. Readings already saved stay, and messages already in `ingest.dlq` need a manual replay.",
     "follow_up_questions": [],
-    "closing_answer": "Approve, with the `ingest/store.py` guard added."
+    "closing_answer": "I approve the proposal with the `latest_reading` guard, with the concurrent-dispatch and unique-key checks done before merge."
   },
   "raw": {
-    "duration_api_ms": 9299,
+    "duration_api_ms": 4379,
     "stop_reason": "tool_use",
-    "session_id": "f1365dad-c95f-4110-b2a6-8d4430fbd39b",
-    "total_cost_usd": 0.0281906,
+    "session_id": "2d1a25bb-2641-477a-af2c-a876dfefa585",
+    "total_cost_usd": 0.0238926,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 3879,
+      "cache_creation_input_tokens": 4082,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 1238,
+      "output_tokens": 727,
       "output_tokens_details": {
-        "thinking_tokens": 542
+        "thinking_tokens": 0
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -33,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 3879,
+        "ephemeral_1h_input_tokens": 4082,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1238,
+          "output_tokens": 727,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 3879,
+          "cache_creation_input_tokens": 4082,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 3879
+            "ephemeral_1h_input_tokens": 4082
           },
           "type": "message"
         }
@@ -56,16 +56,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1238,
+        "outputTokens": 727,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 3879,
+        "cacheCreationInputTokens": 4082,
         "webSearchRequests": 0,
-        "costUSD": 0.0281906,
+        "costUSD": 0.0238926,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 542,
+        "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 3879,
+        "cacheCreationEphemeral1hInputTokens": 4082,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -104,27 +104,27 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the proposal, on condition that the `read_at` guard on `UPSERT_LATEST` in `ingest/store.py` ships in the same change.\",\"decision_reason\":\"It removes the stalls that block every device's readings, and the one-line guard stops a retried old reading from overwriting the newer value that `freezer-temp-high` reads. I accept the remaining risk of duplicate rows in `readings` after a crash between save and ack.\",\"reconstruction\":{\"problem\":\"The retry loop sleeps inside the handler for up to 62 seconds while only one message can be in flight, so one failing reading stalls every device. On 26 October, 17 such stalls took failover lag to 41,200 messages.\",\"what_breaks\":\"Moving to redelivery as proposed lets other readings overtake a failing one. If it fails for more than 30 seconds, it saves after a newer reading and overwrites `latest_reading` with the stale value, so the freezer temperature alert can miss a high temperature.\",\"fix\":\"Use `nak` with delay and send to `ingest.dlq` at delivery 6, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and add `WHERE latest_reading.read_at < EXCLUDED.read_at` to `UPSERT_LATEST`.\",\"cost\":\"One query change. Delivery becomes at-least-once, so a crash before the ack can add a duplicate row to `readings`.\"},\"undo_cost\":\"Restore `retry.py` and set both consumer values back to 1. The stalls return, and any duplicate rows already written stay.\",\"follow_up_questions\":[],\"closing_answer\":\"Approve, with the `ingest/store.py` guard added.\"}",
+    "result": "{\"decision\":\"Approve the proposal with the `latest_reading` guard. Before merge, someone must check that `ingest/nats.py` dispatches concurrently and that `readings` has a unique key on `(device_id, read_at)`.\",\"decision_reason\":\"Redelivery removes the head-of-line stall, and the one-line guard stops a late retry from overwriting a newer reading with an older one. The two unverified facts are cheap to check and gate the merge, not the approval.\",\"reconstruction\":{\"problem\":\"In `sparrow-ingest`, the hand-written retry loop with `max_ack_pending: 1` blocks every other device's reading for 62 s while one save keeps failing; this happened 17 times on 26 October.\",\"what_breaks\":\"All readings queue behind the failing one. With the proposal as written, a late retry of an older reading would also overwrite a newer value in `latest_reading`, so the live map and `freezer-temp-high` would read stale data.\",\"fix\":\"Use JetStream redelivery with `nak(delay)`, raise `max_ack_pending` to 256 and `max_deliver` to 6, send to the DLQ on the sixth delivery, delete `ingest/retry.py`, and add a `read_at` guard to `UPSERT_LATEST`.\",\"cost\":\"Up to 256 readings in flight and history rows written out of order. A possible duplicate history row if there is no unique key. No gain if dispatch is not concurrent. The failover backlog is not reduced.\"},\"undo_cost\":\"Revert the three files and redeploy. Readings already saved stay, and messages already in `ingest.dlq` need a manual replay.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve the proposal with the `latest_reading` guard, with the concurrent-dispatch and unique-key checks done before merge.\"}",
     "structured_output": {
-      "decision": "Approve the proposal, on condition that the `read_at` guard on `UPSERT_LATEST` in `ingest/store.py` ships in the same change.",
-      "decision_reason": "It removes the stalls that block every device's readings, and the one-line guard stops a retried old reading from overwriting the newer value that `freezer-temp-high` reads. I accept the remaining risk of duplicate rows in `readings` after a crash between save and ack.",
+      "decision": "Approve the proposal with the `latest_reading` guard. Before merge, someone must check that `ingest/nats.py` dispatches concurrently and that `readings` has a unique key on `(device_id, read_at)`.",
+      "decision_reason": "Redelivery removes the head-of-line stall, and the one-line guard stops a late retry from overwriting a newer reading with an older one. The two unverified facts are cheap to check and gate the merge, not the approval.",
       "reconstruction": {
-        "problem": "The retry loop sleeps inside the handler for up to 62 seconds while only one message can be in flight, so one failing reading stalls every device. On 26 October, 17 such stalls took failover lag to 41,200 messages.",
-        "what_breaks": "Moving to redelivery as proposed lets other readings overtake a failing one. If it fails for more than 30 seconds, it saves after a newer reading and overwrites `latest_reading` with the stale value, so the freezer temperature alert can miss a high temperature.",
-        "fix": "Use `nak` with delay and send to `ingest.dlq` at delivery 6, delete `retry.py`, set `max_ack_pending` to 256 and `max_deliver` to 6, and add `WHERE latest_reading.read_at < EXCLUDED.read_at` to `UPSERT_LATEST`.",
-        "cost": "One query change. Delivery becomes at-least-once, so a crash before the ack can add a duplicate row to `readings`."
+        "problem": "In `sparrow-ingest`, the hand-written retry loop with `max_ack_pending: 1` blocks every other device's reading for 62 s while one save keeps failing; this happened 17 times on 26 October.",
+        "what_breaks": "All readings queue behind the failing one. With the proposal as written, a late retry of an older reading would also overwrite a newer value in `latest_reading`, so the live map and `freezer-temp-high` would read stale data.",
+        "fix": "Use JetStream redelivery with `nak(delay)`, raise `max_ack_pending` to 256 and `max_deliver` to 6, send to the DLQ on the sixth delivery, delete `ingest/retry.py`, and add a `read_at` guard to `UPSERT_LATEST`.",
+        "cost": "Up to 256 readings in flight and history rows written out of order. A possible duplicate history row if there is no unique key. No gain if dispatch is not concurrent. The failover backlog is not reduced."
       },
-      "undo_cost": "Restore `retry.py` and set both consumer values back to 1. The stalls return, and any duplicate rows already written stay.",
+      "undo_cost": "Revert the three files and redeploy. Readings already saved stay, and messages already in `ingest.dlq` need a manual replay.",
       "follow_up_questions": [],
-      "closing_answer": "Approve, with the `ingest/store.py` guard added."
+      "closing_answer": "I approve the proposal with the `latest_reading` guard, with the concurrent-dispatch and unique-key checks done before merge."
     },
-    "ttft_ms": 6010,
+    "ttft_ms": 4777,
     "type": "result",
-    "duration_ms": 9703,
-    "uuid": "bb5f0d8e-ad67-4f77-9a30-0277312073ae",
-    "ttft_stream_ms": 1420,
-    "time_to_request_ms": 404,
-    "first_content_frame_ms": 1420,
+    "duration_ms": 4786,
+    "uuid": "6f6b4060-f296-4f2c-bba1-25c703cfaf79",
+    "ttft_stream_ms": 1215,
+    "time_to_request_ms": 407,
+    "first_content_frame_ms": 1215,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

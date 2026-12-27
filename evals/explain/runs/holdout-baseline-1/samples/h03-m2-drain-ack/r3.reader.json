@@ -1,29 +1,31 @@
 {
-  "key": "9493a88f7c2f7d91c7c2e7bb21086b45ba9d80121894c04d0c5aca6250202069",
-  "cost_usd": 0.0222746,
+  "key": "90304af9bd568fe19c0ee0af04c5c903bb017a1c98750bb6cdb5b240b1107edb",
+  "cost_usd": 0.024394600000000002,
   "reader": {
-    "decision": "Approved: apply the manual-ack change with prefetch and the 90 s grace period with the 75 s drain. Add a retry cap or dead-letter queue as a tracked follow-up, and recover the four lost uploads separately.",
-    "decision_reason": "The log timeline shows jobs acked on delivery and killed at the 20 s grace limit, and the fix addresses both. The change is only code and config, and reverting three files undoes it.",
+    "decision": "Approve manual acks, conditional on a retry cap or dead-letter queue shipping in the same change, and on Billing confirming whether `meter.internal` dedupes on `ref` or tolerates a rare duplicate. Hold the ack change until then. The grace, drain and exception-logging changes go ahead now.",
+    "decision_reason": "Manual acks is the only option in the message that stops jobs vanishing on a crash, but it can double-bill, and posted usage events are not removed by a revert. Dedupe on `ref` is unverified, and without a cap a failing job loops.",
     "reconstruction": {
-      "problem": "The worker acks jobs on delivery (auto_ack=True), and a deploy SIGKILLs the pod after a 20 s grace period while jobs are still running.",
-      "what_breaks": "Running jobs vanish: no thumbnail, no requeue, no error, and the upload page shows a placeholder forever. In the last deploy four uploads were lost. Render exceptions also disappear silently.",
-      "fix": "Manual ack after success, nack with requeue on failure, prefetch equal to concurrency, acks via add_callback_threadsafe, grace period 90 s and drain 75 s.",
-      "cost": "A job that always fails loops on the queue until a retry cap or dead-letter queue exists. A redelivery can call record_usage twice. The four lost uploads are not restored."
+      "problem": "`consume.py` uses `auto_ack=True`, so RabbitMQ deletes each job at delivery, before rendering. A deploy sends SIGTERM, and the kubelet kills the pod after a 20s grace period, short of the 60s drain. Exceptions in the pool are also never read.",
+      "what_breaks": "Uploads in flight at a deploy get no thumbnail and no usage event, with no app error. The upload page shows the placeholder forever.",
+      "fix": "Ack after `handle` returns, through `add_callback_threadsafe`. Add a done callback that logs and nacks failures. Raise the grace period from 20s to 90s and set the drain to 75s. A retry cap or dead-letter queue is needed for jobs that always fail.",
+      "cost": "A crash between the usage post and the ack redelivers the job and can bill it twice. A job that always fails can loop in the queue without a cap."
     },
-    "undo_cost": "Revert the three files; only code and config change, and no stored format changes.",
-    "follow_up_questions": [],
-    "closing_answer": "no question"
+    "undo_cost": "The code change reverts, but duplicate usage events already posted to Billing's `meter.internal` are not removed by the revert. The grace, drain and logging changes undo with a revert.",
+    "follow_up_questions": [
+      "Does `meter.internal` dedupe usage events on `ref`, and if not, will Billing accept a rare duplicate?"
+    ],
+    "closing_answer": "Not yet unconditionally. I approve manual acks once Billing confirms that `meter.internal` dedupes on `ref` or accepts a rare double bill, and the change includes a retry cap or dead-letter queue. Ship the grace, drain and logging changes now."
   },
   "raw": {
-    "duration_api_ms": 4018,
+    "duration_api_ms": 5477,
     "stop_reason": "tool_use",
-    "session_id": "8bd25677-e470-4eb6-8bc2-dd943650d797",
-    "total_cost_usd": 0.0222746,
+    "session_id": "a6752ca7-981d-4cb5-8ca0-1ee43e26e77b",
+    "total_cost_usd": 0.024394600000000002,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4025,
+      "cache_creation_input_tokens": 3925,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 588,
+      "output_tokens": 840,
       "output_tokens_details": {
         "thinking_tokens": 0
       },
@@ -33,19 +35,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4025,
+        "ephemeral_1h_input_tokens": 3925,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 588,
+          "output_tokens": 840,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4025,
+          "cache_creation_input_tokens": 3925,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4025
+            "ephemeral_1h_input_tokens": 3925
           },
           "type": "message"
         }
@@ -56,16 +58,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 588,
+        "outputTokens": 840,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4025,
+        "cacheCreationInputTokens": 3925,
         "webSearchRequests": 0,
-        "costUSD": 0.0222746,
+        "costUSD": 0.024394600000000002,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
         "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4025,
+        "cacheCreationEphemeral1hInputTokens": 3925,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -104,27 +106,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approved: apply the manual-ack change with prefetch and the 90 s grace period with the 75 s drain. Add a retry cap or dead-letter queue as a tracked follow-up, and recover the four lost uploads separately.\",\"decision_reason\":\"The log timeline shows jobs acked on delivery and killed at the 20 s grace limit, and the fix addresses both. The change is only code and config, and reverting three files undoes it.\",\"reconstruction\":{\"problem\":\"The worker acks jobs on delivery (auto_ack=True), and a deploy SIGKILLs the pod after a 20 s grace period while jobs are still running.\",\"what_breaks\":\"Running jobs vanish: no thumbnail, no requeue, no error, and the upload page shows a placeholder forever. In the last deploy four uploads were lost. Render exceptions also disappear silently.\",\"fix\":\"Manual ack after success, nack with requeue on failure, prefetch equal to concurrency, acks via add_callback_threadsafe, grace period 90 s and drain 75 s.\",\"cost\":\"A job that always fails loops on the queue until a retry cap or dead-letter queue exists. A redelivery can call record_usage twice. The four lost uploads are not restored.\"},\"undo_cost\":\"Revert the three files; only code and config change, and no stored format changes.\",\"follow_up_questions\":[],\"closing_answer\":\"no question\"}",
+    "result": "{\"decision\":\"Approve manual acks, conditional on a retry cap or dead-letter queue shipping in the same change, and on Billing confirming whether `meter.internal` dedupes on `ref` or tolerates a rare duplicate. Hold the ack change until then. The grace, drain and exception-logging changes go ahead now.\",\"decision_reason\":\"Manual acks is the only option in the message that stops jobs vanishing on a crash, but it can double-bill, and posted usage events are not removed by a revert. Dedupe on `ref` is unverified, and without a cap a failing job loops.\",\"reconstruction\":{\"problem\":\"`consume.py` uses `auto_ack=True`, so RabbitMQ deletes each job at delivery, before rendering. A deploy sends SIGTERM, and the kubelet kills the pod after a 20s grace period, short of the 60s drain. Exceptions in the pool are also never read.\",\"what_breaks\":\"Uploads in flight at a deploy get no thumbnail and no usage event, with no app error. The upload page shows the placeholder forever.\",\"fix\":\"Ack after `handle` returns, through `add_callback_threadsafe`. Add a done callback that logs and nacks failures. Raise the grace period from 20s to 90s and set the drain to 75s. A retry cap or dead-letter queue is needed for jobs that always fail.\",\"cost\":\"A crash between the usage post and the ack redelivers the job and can bill it twice. A job that always fails can loop in the queue without a cap.\"},\"undo_cost\":\"The code change reverts, but duplicate usage events already posted to Billing's `meter.internal` are not removed by the revert. The grace, drain and logging changes undo with a revert.\",\"follow_up_questions\":[\"Does `meter.internal` dedupe usage events on `ref`, and if not, will Billing accept a rare duplicate?\"],\"closing_answer\":\"Not yet unconditionally. I approve manual acks once Billing confirms that `meter.internal` dedupes on `ref` or accepts a rare double bill, and the change includes a retry cap or dead-letter queue. Ship the grace, drain and logging changes now.\"}",
     "structured_output": {
-      "decision": "Approved: apply the manual-ack change with prefetch and the 90 s grace period with the 75 s drain. Add a retry cap or dead-letter queue as a tracked follow-up, and recover the four lost uploads separately.",
-      "decision_reason": "The log timeline shows jobs acked on delivery and killed at the 20 s grace limit, and the fix addresses both. The change is only code and config, and reverting three files undoes it.",
+      "decision": "Approve manual acks, conditional on a retry cap or dead-letter queue shipping in the same change, and on Billing confirming whether `meter.internal` dedupes on `ref` or tolerates a rare duplicate. Hold the ack change until then. The grace, drain and exception-logging changes go ahead now.",
+      "decision_reason": "Manual acks is the only option in the message that stops jobs vanishing on a crash, but it can double-bill, and posted usage events are not removed by a revert. Dedupe on `ref` is unverified, and without a cap a failing job loops.",
       "reconstruction": {
-        "problem": "The worker acks jobs on delivery (auto_ack=True), and a deploy SIGKILLs the pod after a 20 s grace period while jobs are still running.",
-        "what_breaks": "Running jobs vanish: no thumbnail, no requeue, no error, and the upload page shows a placeholder forever. In the last deploy four uploads were lost. Render exceptions also disappear silently.",
-        "fix": "Manual ack after success, nack with requeue on failure, prefetch equal to concurrency, acks via add_callback_threadsafe, grace period 90 s and drain 75 s.",
-        "cost": "A job that always fails loops on the queue until a retry cap or dead-letter queue exists. A redelivery can call record_usage twice. The four lost uploads are not restored."
+        "problem": "`consume.py` uses `auto_ack=True`, so RabbitMQ deletes each job at delivery, before rendering. A deploy sends SIGTERM, and the kubelet kills the pod after a 20s grace period, short of the 60s drain. Exceptions in the pool are also never read.",
+        "what_breaks": "Uploads in flight at a deploy get no thumbnail and no usage event, with no app error. The upload page shows the placeholder forever.",
+        "fix": "Ack after `handle` returns, through `add_callback_threadsafe`. Add a done callback that logs and nacks failures. Raise the grace period from 20s to 90s and set the drain to 75s. A retry cap or dead-letter queue is needed for jobs that always fail.",
+        "cost": "A crash between the usage post and the ack redelivers the job and can bill it twice. A job that always fails can loop in the queue without a cap."
       },
-      "undo_cost": "Revert the three files; only code and config change, and no stored format changes.",
-      "follow_up_questions": [],
-      "closing_answer": "no question"
+      "undo_cost": "The code change reverts, but duplicate usage events already posted to Billing's `meter.internal` are not removed by the revert. The grace, drain and logging changes undo with a revert.",
+      "follow_up_questions": [
+        "Does `meter.internal` dedupe usage events on `ref`, and if not, will Billing accept a rare duplicate?"
+      ],
+      "closing_answer": "Not yet unconditionally. I approve manual acks once Billing confirms that `meter.internal` dedupes on `ref` or accepts a rare double bill, and the change includes a retry cap or dead-letter queue. Ship the grace, drain and logging changes now."
     },
-    "ttft_ms": 4386,
+    "ttft_ms": 5865,
     "type": "result",
-    "duration_ms": 4397,
-    "uuid": "9b1ab9fe-2e61-4253-8c4b-c51ae385963e",
-    "ttft_stream_ms": 1361,
-    "time_to_request_ms": 379,
-    "first_content_frame_ms": 1361,
+    "duration_ms": 5874,
+    "uuid": "5ab87f9c-d707-4898-8654-afa05c495661",
+    "ttft_stream_ms": 1372,
+    "time_to_request_ms": 397,
+    "first_content_frame_ms": 1372,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

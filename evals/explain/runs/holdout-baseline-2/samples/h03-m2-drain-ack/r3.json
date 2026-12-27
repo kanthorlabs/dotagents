@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 88300,
+  "duration_api_ms": 113737,
   "stop_reason": "end_turn",
-  "session_id": "9631a28f-4663-4ca3-a6ff-189726caf62d",
-  "total_cost_usd": 0.011749550000000001,
+  "session_id": "847b538f-0b04-4a37-946e-6444d16bfa34",
+  "total_cost_usd": 0.01619676,
   "usage": {
-    "input_tokens": 8,
-    "cache_creation_input_tokens": 7674,
-    "cache_read_input_tokens": 47445,
-    "output_tokens": 19479,
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 11294,
+    "cache_read_input_tokens": 66296,
+    "output_tokens": 26548,
     "output_tokens_details": {
-      "thinking_tokens": 16870
+      "thinking_tokens": 23577
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 7674,
+      "ephemeral_1h_input_tokens": 11294,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 15641,
-        "cache_read_input_tokens": 14657,
-        "cache_creation_input_tokens": 3243,
+        "output_tokens": 19626,
+        "cache_read_input_tokens": 18736,
+        "cache_creation_input_tokens": 2905,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 3243
+          "ephemeral_1h_input_tokens": 2905
         },
         "type": "message"
       }
@@ -39,17 +39,17 @@
   },
   "modelUsage": {
     "claude-haiku-5-5": {
-      "inputTokens": 8,
-      "outputTokens": 19479,
-      "cacheReadInputTokens": 47445,
-      "cacheCreationInputTokens": 7674,
+      "inputTokens": 10,
+      "outputTokens": 26548,
+      "cacheReadInputTokens": 66296,
+      "cacheCreationInputTokens": 11294,
       "webSearchRequests": 0,
-      "costUSD": 0.011749550000000001,
+      "costUSD": 0.01619676,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 16870,
+      "thinkingTokens": 23577,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 7674,
+      "cacheCreationEphemeral1hInputTokens": 11294,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -85,17 +85,17 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 12,
+  "num_turns": 13,
   "subtype": "success",
   "api_error_status": null,
-  "result": "**Conclusion.** Deploys kill `lantern-worker` 20 seconds after SIGTERM, but video jobs can take up to 70 seconds. `auto_ack=True` has already acknowledged those jobs, so RabbitMQ never redelivers them.\n\n**Timeline without the fix** (`logs/worker-2026-10-27-deploy.log`, pod `lantern-worker-7f9c-2`)\n\n1. **14:02:05** Video `u-88217` starts. RabbitMQ already deleted its message on delivery (`worker/consume.py:22`).\n2. **14:02:06** Video `u-88218` starts. Its message is also gone.\n3. **14:02:07** Video `u-88219` starts. Its message is also gone.\n4. **14:02:10** The deploy sends SIGTERM. The worker stops consuming and starts a 60 second drain.\n5. **14:02:23** Video `u-88221` starts after SIGTERM.\n6. **14:02:30** The kubelet sends SIGKILL because `terminationGracePeriodSeconds: 20` expired. The drain still had 40 seconds left.\n7. **After 14:02:30** `u-88217`, `u-88218`, `u-88219` and `u-88221` never log `job done`. No retry runs, and the upload keeps its placeholder. No error line exists, because SIGKILL writes nothing and `on_message` never reads the future's exception.\n\n**Timeline with the fix**, diverges at step 1.\n\n1. **14:02:05** Video `u-88217` starts. Its message stays unacked on RabbitMQ.\n2. **14:02:06** Video `u-88218` starts. Its message stays unacked.\n3. **14:02:07** Video `u-88219` starts. Its message stays unacked.\n4. **14:02:10** The deploy sends SIGTERM. The drain now has 90 seconds.\n5. **14:02:23** Video `u-88221` starts. Its message stays unacked.\n6. **By 14:03:33** All four videos log `job done` and ack. The slowest case is `u-88221` at 70 seconds.\n7. **14:03:33** The worker exits after the drain, before the kubelet deadline at 14:04:00. All four uploads get thumbnails, and no message is lost.\n\n**What changes**\n\n- `worker/consume.py` line 22: `auto_ack=True` becomes `auto_ack=False`. Add `channel.basic_qos(prefetch_count=settings.CONCURRENCY)` before `basic_consume`.\n- `worker/consume.py` line 16: `pool.submit(handle, body)` becomes a wrapper. The wrapper runs `handle`, then acks through `connection.add_callback_threadsafe`, because pika channels are not thread-safe. On an exception, it logs the traceback with `upload_id` and calls `basic_reject(requeue=False)`. Today, exceptions vanish.\n- `deploy/helm/values-prod.yaml` line 4: `terminationGracePeriodSeconds: 20` becomes `110`. Under `env`, add `LANTERN_DRAIN_SECONDS: \"90\"`. Today the drain default of 60 in `worker/settings.py:5` is longer than the 20 second grace.\n\n**Recommendation.** Aelita recommends manual acks plus the grace change. An ack after the work means a crash, eviction or deploy redelivers the job instead of losing it. The grace change lets a normal deploy finish its drain. The cost is one ack path per job, and a possible second usage event. A duplicate happens only if a pod dies between `record_usage` and the ack. Whether `meter.internal` ignores a repeated `ref` is unverified, because Billing owns that code and it is not in this repo. The manual ack is one-way, because a duplicate usage event is a billing effect. Reverting `consume.py` restores auto-ack, but any duplicate already posted stays and Billing must correct it. The grace change is two-way. Reverting the Helm values undoes it.\n\n**Alternative: grace change only.** Keep `auto_ack=True` and apply only the grace change. It needs no billing change, and it is two-way. It still loses jobs on any crash, eviction, or job that outlasts the grace period. It becomes the primary choice if Billing says a second usage event is unacceptable.\n\n**Dropped:** Do nothing. Uploads keep losing thumbnails on every deploy.\n\n**Question.** Do you approve manual acks with the duplicate-usage risk, or should Aelita apply only the grace change?",
-  "ttft_ms": 1652,
+  "result": "Jobs vanish because `worker/consume.py:22` sets `auto_ack=True`, so RabbitMQ forgets each job when the worker receives it. The last deploy's SIGKILL then killed four unfinished jobs. A SIGKILL runs no handler, so nothing logged them.\n\n**Timeline without the fix**\n\n1. 14:01:47 `u-88213` starts a video render. The broker already deleted its message.\n2. 14:02:05 to 14:02:07 `u-88217`, `u-88218` and `u-88219` start video renders. All four threads of `LANTERN_CONCURRENCY=4` are busy.\n3. 14:02:10 kubelet sends SIGTERM. The worker stops consuming and starts its 60 s drain.\n4. 14:02:21 `u-88213` finishes. `u-88220`, already queued in the pool before SIGTERM, starts.\n5. 14:02:23 `u-88220` finishes. `u-88221`, also queued, starts.\n6. 14:02:30 kubelet sends SIGKILL, because the 20 s grace period in `deploy/helm/values-prod.yaml:4` expired. The drain never finished.\n7. `u-88217`, `u-88218`, `u-88219` and `u-88221` die mid-render. Nothing requeues them. These four uploads keep the placeholder, and no error is recorded.\n\n**Timeline with the fix**, diverges at step 1.\n\n1. 14:01:47 `u-88213` starts. Its message stays unacked on the broker until the job succeeds.\n2. 14:02:05 to 14:02:07 `u-88217`, `u-88218` and `u-88219` start. Their messages stay unacked. Prefetch 4 stops the broker from sending this pod more jobs.\n3. 14:02:10 SIGTERM. The worker stops consuming. `u-88220` and `u-88221` stay in the queue for other replicas.\n4. 14:02:21 `u-88213` finishes. The worker writes the thumbnail, records usage, then acks.\n5. 14:02:30 SIGKILL. `u-88217`, `u-88218` and `u-88219` are still unacked. The broker requeues them when the connection drops.\n6. Another replica renders `u-88217`, `u-88218` and `u-88219`. Their thumbnails get written. Any of them killed after its usage post records usage twice.\n\n**What changes**\n\n- `worker/consume.py:22` old: `auto_ack=True`. New: `auto_ack=False`, plus `channel.basic_qos(prefetch_count=settings.CONCURRENCY)` before `basic_consume`.\n- `worker/consume.py:15-16` in `on_message` old: `pool.submit(handle, body)` drops the future, so an exception in `handle` is silent. New: pass `method.delivery_tag` into the job. Ack through `connection.add_callback_threadsafe`, because pika channels are not thread-safe. On exception, log the `upload_id` and `basic_nack(requeue=False)`, so a bad job cannot loop forever.\n- `deploy/helm/values-prod.yaml:4` old: `terminationGracePeriodSeconds: 20`. New: `75`, which covers the 60 s drain with margin.\n\nUnverified: `worker/render.py` is imported by `handler.py` but is missing here, so I could not read `render_thumbnail`.\n\n**Recommendation.** Aelita recommends manual acks, because RabbitMQ then redelivers every job that a SIGKILL interrupts. Its cost is the ack plumbing above. It can break billing: a redelivered job records usage again, unless `meter.internal` dedupes on `ref`. Nothing in this repo shows whether it does, and Billing owns `meter.internal`. It is one-way, because it can move money and a duplicate charge is hard to undo. The undo is to revert the two `consume.py` changes. Usage already posted twice would still need a Billing correction.\n\n**Alternative: raise the grace period only.** This is the primary if Billing cannot confirm dedupe. It is two-way and needs only the value change at `deploy/helm/values-prod.yaml:4`. It protects deploys only. A crash, OOM kill or node loss still drops jobs. Its cost is a rollout up to 55 s longer per replica.\n\n**Dropped:** shorter drain. Video renders take 25 to 70 s, so they still die at the 20 s kill.\n\n**Dropped:** logging exceptions only. A SIGKILL runs no handler, so the jobs still vanish.\n\n**Dropped:** keep the current setup. It loses jobs on every deploy.\n\n**Decision.** Aelita takes the grace change: `deploy/helm/values-prod.yaml:4` goes from 20 to 75. Undo: set it back to 20. Next step: Aelita makes that edit.\n\n**Question.** Do you approve manual acks now, or should Aelita ship only the grace change until Billing confirms the dedupe?",
+  "ttft_ms": 1243,
   "type": "result",
-  "duration_ms": 88736,
-  "uuid": "e3eb92b2-3f81-4881-865a-0ff97d235888",
-  "ttft_stream_ms": 1286,
-  "time_to_request_ms": 406,
-  "first_content_frame_ms": 1286,
+  "duration_ms": 114200,
+  "uuid": "c696789d-624f-4f06-b0d8-7e19cccf0046",
+  "ttft_stream_ms": 1002,
+  "time_to_request_ms": 381,
+  "first_content_frame_ms": 1002,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

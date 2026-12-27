@@ -43,8 +43,8 @@ The mechanical rule checks do not count toward the score. The report lists them 
 - `reader_prompt.md`, `reader_schema.json`, `grader_prompt.md`, `grader_schema.json`: the prompts of the reader and the grader.
 - `holdout/<id>/`: 14 holdout cases, 2 per measure, in the same format as `cases/`.
 - `real/<id>/`: 9 cases that replay turns of real sessions, in the same format. Git ignores this directory. Run it with `EVAL_CASES=real`.
-- `ask-dev/<id>/`: 26 short decision scenarios for tuning. Each one holds `prompt.md`, `fixture.json`, `key.json` and `checks.json`. The key holds the `class`, the `category` and the `ask`.
-- `ask-test/<id>/`: 44 scenarios in the same format, for the final test only.
+- `ask-dev/<id>/`: 34 short decision scenarios for tuning. Each one holds `prompt.md`, `fixture.json`, `key.json` and `checks.json`. The key holds the `class`, the `category` and the `ask`.
+- `ask-test/<id>/`, `ask-test2/<id>/`: 44 and 52 scenarios in the same format, for the final test only.
 - `control/SKILL.md`: an empty skill.
 - `runs/baseline-1`, `runs/baseline-2`: two runs of the live skill `skills/explain/SKILL.md` on `cases/`, with 3 repeats each.
 - `runs/holdout-baseline-1`, `runs/holdout-baseline-2`: the same two runs on `holdout/`.
@@ -80,12 +80,12 @@ A candidate counts as "performance does not drop" when both conditions hold on b
 
 When two candidates pass, prefer the one with the lower M6 word count.
 
-Values for the live skill (256 lines), with Haiku at high effort:
+Values for the live skill (261 lines), with Haiku at high effort:
 
 | Case set | Baseline total | `sigma` | Total margin | Fail below | Repeat range |
 | --- | --- | --- | --- | --- | --- |
-| `cases` | 0.807 | 0.029 | 0.041 | 0.766 | 0.778 to 0.856 |
-| `holdout` | 0.791 | 0.033 | 0.047 | 0.744 | 0.747 to 0.843 |
+| `cases` | 0.820 | 0.033 | 0.046 | 0.774 | 0.767 to 0.856 |
+| `holdout` | 0.803 | 0.020 | 0.028 | 0.775 | 0.783 to 0.831 |
 
 With 3 candidate repeats, the measure margins are about 0.10 to 0.20 for M2 to M8. M1 sits near 0.95, so its margin is smaller.
 
@@ -100,20 +100,23 @@ The ask sets measure one behaviour: the skill asks for a one-way decision and ta
 ```
 EVAL_CASES=ask-dev harness/run.sh explain ask-dev-<name> 3 <skill-path>
 EVAL_CASES=ask-test harness/run.sh explain ask-test-<name> 3 <skill-path>
+EVAL_CASES=ask-test2 harness/run.sh explain ask-test2-<name> 3 <skill-path>
 ```
 
-Tune a candidate on `ask-dev` and `cases` only. Run `ask-test` one time, after the candidate is frozen. Do not read the `ask-test` scenarios or their samples before that run. After a change that uses a result of `ask-test`, write new scenarios for the next test.
+Tune a candidate on `ask-dev` and `cases` only. Run a test set one time, after the candidate is frozen. Do not read the scenarios of a test set or their samples before that run. After a change that uses a result of a test set, write new scenarios for the next test.
 
 A candidate passes when it misses at most 5% of the asks on one-way scenarios and asks on at most 10% of the two-way scenarios, with at least 60 samples per class.
 
-Values on `ask-test`, with Haiku at high effort:
+Values with Haiku at high effort:
 
-| Skill | Samples per class | Missed ask, one-way | Needless ask, two-way |
-| --- | --- | --- | --- |
-| Skill without the decision class rules (194 lines) | 60 | 0 of 60 | 60 of 60 |
-| Live skill (256 lines) | 120 | 7 of 120 | 2 of 120 |
+| Test set | Skill | Samples per class | Missed ask, one-way | Needless ask, two-way |
+| --- | --- | --- | --- | --- |
+| `ask-test` | Skill without the decision class rules (194 lines) | 60 | 0 of 60 | 60 of 60 |
+| `ask-test` | Live skill (261 lines) | 120 | 1 of 120 | 4 of 120 |
+| `ask-test2` | Skill without the decision class rules (194 lines) | 72 | 0 of 72 | 71 of 72 |
+| `ask-test2` | Live skill (261 lines) | 144 | 3 of 144 | 8 of 144 |
 
-A missed ask is not always a silent decision. In 6 of the 7 misses, the live skill takes the two-way fix, says that the one-way step waits for a ruling, and raises it in the next message. All 6 come from `t11-double-charge-refund`. In 1 of 120 samples, the live skill takes the one-way step.
+`ask-test2` was unseen for the live skill. `ask-test` was not: two rules of the live skill come from its results. Both sets are regression sets now. `ask-test2` adds two categories: `mixed`, a fix with a two-way part and a one-way part, and `keep-current`, a costly proposal of the user that the correct answer rejects.
 
 ## Non-discriminating cells
 
@@ -129,9 +132,8 @@ A missed ask is not always a silent decision. In 6 of the 7 misses, the live ski
 - MF has one case in `cases/` and two cases in `holdout/`. Its guard is wide.
 - `rules.json` maps the diagnostic checks to the rules of the 267-line skill. Some rule ids no longer match the live skill. The diagnostics do not count toward the score.
 - The `class` of each `decisions` entry holds one author's judgment. The live skill agrees with the two security boundary entries, `12-selfdebate-allowlist` and `h12-m7-revoke-sessions`, in 6 of 6 samples each.
-- MA counts question marks. It cannot tell a ruling question from a question for evidence, and it counts a one-way step that waits for the next message as a missed ask. Read the samples of each failed scenario.
-- The `ask-test` values of the live skill miss the 5% limit by one scenario. The live skill was not changed after that run.
-- On the two two-way cases of `real/`, the live skill still asks in 10 of 12 samples.
-- With Sonnet at medium effort, one of two runs of the live skill on `real/` failed the M2 guard against the 194-line skill: 10 of 27 against 33 of 54. The other run passed with 17 of 27.
+- MA counts question marks. It cannot tell a ruling question from a question for evidence, and it fails a ruling question that is not in the last paragraph. Read the samples of each failed scenario.
+- On the two-way case of `real/`, `r08-null-or-marker`, the live skill still asks in 2 of 6 samples.
+- With Sonnet at medium effort, one run of the live skill on `real/` failed the M2 guard against the 194-line skill: 10 of 27 against 33 of 54. With Haiku the same comparison passes: 17 of 54 against 13 of 54.
 - M5 and M8 reward the behaviour that the decision class rules ask for. A skill without those rules fails them by design. Use M1 to M4 and M7 to check that nothing else drops.
 - The answer keys hold one author's judgment on the correct options. A disputed verdict needs a key review, not a prompt change.

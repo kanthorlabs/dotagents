@@ -1,33 +1,34 @@
 {
-  "key": "7eab13f8f82257371eb9651a09fe452638cd681a1f8c63ec764e78520a2bf392",
-  "cost_usd": 0.0211246,
+  "key": "ccc705ff221b47d41817dd107df815d8a77b57f6da87025448411c918e35c3e3",
+  "cost_usd": 0.0279406,
   "reader": {
-    "decision": "Approve the background job with an emailed link, on condition that nothing still reads the CSV from the response body, or that any such client is migrated before the change ships.",
-    "decision_reason": "It removes the 30 s gateway cut and frees workers, while streaming keeps workers pinned, still has the 300 s cap and relies on unverified support. The change is one-way and breaks clients that read the response body, and the message does not say whether any exist.",
+    "decision": "I approve the async export on the `documents` queue, on one condition: the route does not change until we confirm that no client needs a CSV body from `GET /exports/invoices.csv`, and that a `documents` job can run for at least 240 seconds.",
+    "decision_reason": "Async removes both the 504 and the pinned web workers, while streaming keeps a worker busy and leaves `northfield-accounting` at 240 seconds against a 300-second limit. The contract change is one-way, and the message verifies neither the clients nor the job time limit.",
     "reconstruction": {
-      "problem": "The CSV export builds the whole file inside the web request and sends no byte for up to 240 s, so gw-billing closes the connection after 30 s of silence.",
-      "what_breaks": "Large tenants such as northfield-accounting get a 504 and the built file is discarded. At month end, workers hit 12/12 busy and /invoices p99 rises to 9.4 s.",
-      "fix": "Enqueue a render_export job on the taskq documents queue, return 202 with a job ID, then build the CSV in the job, upload it and email a signed link.",
-      "cost": "A new job module and a mail step. Accountants get an email link instead of a direct download, and clients that read the CSV from the response body break."
+      "problem": "`export_invoices` builds the whole CSV before sending any byte, and `gw-billing` closes a connection after 30 seconds of silence.",
+      "what_breaks": "Large tenants get a 504 while the worker keeps building a file that goes nowhere. Each large export pins one of 12 web workers for minutes, and at month end `/invoices` p99 rises from 0.4 to 9.4 seconds.",
+      "fix": "Return 202 with a job id and enqueue `render_invoice_csv` on the `documents` queue. The job reads rows with a server-side cursor, stores the file, and emails a signed link that expires in 72 hours.",
+      "cost": "One stored file per export. It can break mailer delivery and clients that expect a CSV body. The job time limit is unverified, and the pattern it copies has no working example in the repo."
     },
-    "undo_cost": "Restore the inline build in the handler. Files already written to storage and emails already sent stay.",
+    "undo_cost": "Revert the route, which brings back the 504s. Clients already adapted to the 202 and links already stored or sent stay behind.",
     "follow_up_questions": [
-      "Does any client or integration read the CSV from the /exports/invoices.csv response body, and who owns it?"
+      "Which clients call `GET /exports/invoices.csv`, and does any of them need the CSV in the response body?",
+      "What time limit does `taskq` put on a job on the `documents` queue, and is it above 240 seconds with room for growth?"
     ],
-    "closing_answer": "Yes, I approve the background job with an email link, provided no client depends on the CSV in the response body or those clients are migrated first."
+    "closing_answer": "Yes, I approve the async export with a 202 and an emailed link, provided the client check and the job time limit check pass before the route changes."
   },
   "raw": {
-    "duration_api_ms": 4334,
+    "duration_api_ms": 8509,
     "stop_reason": "tool_use",
-    "session_id": "f84f17fa-d41e-408e-a6dc-53defa9e6811",
-    "total_cost_usd": 0.0211246,
+    "session_id": "59279ebc-4b55-47c8-9ecb-b68fa8e1e5fc",
+    "total_cost_usd": 0.0279406,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 3630,
+      "cache_creation_input_tokens": 3789,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 631,
+      "output_tokens": 1249,
       "output_tokens_details": {
-        "thinking_tokens": 0
+        "thinking_tokens": 478
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -35,19 +36,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 3630,
+        "ephemeral_1h_input_tokens": 3789,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 631,
+          "output_tokens": 1249,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 3630,
+          "cache_creation_input_tokens": 3789,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 3630
+            "ephemeral_1h_input_tokens": 3789
           },
           "type": "message"
         }
@@ -58,16 +59,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 631,
+        "outputTokens": 1249,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 3630,
+        "cacheCreationInputTokens": 3789,
         "webSearchRequests": 0,
-        "costUSD": 0.0211246,
+        "costUSD": 0.0279406,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 0,
+        "thinkingTokens": 478,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 3630,
+        "cacheCreationEphemeral1hInputTokens": 3789,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -106,29 +107,30 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve the background job with an emailed link, on condition that nothing still reads the CSV from the response body, or that any such client is migrated before the change ships.\",\"decision_reason\":\"It removes the 30 s gateway cut and frees workers, while streaming keeps workers pinned, still has the 300 s cap and relies on unverified support. The change is one-way and breaks clients that read the response body, and the message does not say whether any exist.\",\"reconstruction\":{\"problem\":\"The CSV export builds the whole file inside the web request and sends no byte for up to 240 s, so gw-billing closes the connection after 30 s of silence.\",\"what_breaks\":\"Large tenants such as northfield-accounting get a 504 and the built file is discarded. At month end, workers hit 12/12 busy and /invoices p99 rises to 9.4 s.\",\"fix\":\"Enqueue a render_export job on the taskq documents queue, return 202 with a job ID, then build the CSV in the job, upload it and email a signed link.\",\"cost\":\"A new job module and a mail step. Accountants get an email link instead of a direct download, and clients that read the CSV from the response body break.\"},\"undo_cost\":\"Restore the inline build in the handler. Files already written to storage and emails already sent stay.\",\"follow_up_questions\":[\"Does any client or integration read the CSV from the /exports/invoices.csv response body, and who owns it?\"],\"closing_answer\":\"Yes, I approve the background job with an email link, provided no client depends on the CSV in the response body or those clients are migrated first.\"}",
+    "result": "{\"decision\":\"I approve the async export on the `documents` queue, on one condition: the route does not change until we confirm that no client needs a CSV body from `GET /exports/invoices.csv`, and that a `documents` job can run for at least 240 seconds.\",\"decision_reason\":\"Async removes both the 504 and the pinned web workers, while streaming keeps a worker busy and leaves `northfield-accounting` at 240 seconds against a 300-second limit. The contract change is one-way, and the message verifies neither the clients nor the job time limit.\",\"reconstruction\":{\"problem\":\"`export_invoices` builds the whole CSV before sending any byte, and `gw-billing` closes a connection after 30 seconds of silence.\",\"what_breaks\":\"Large tenants get a 504 while the worker keeps building a file that goes nowhere. Each large export pins one of 12 web workers for minutes, and at month end `/invoices` p99 rises from 0.4 to 9.4 seconds.\",\"fix\":\"Return 202 with a job id and enqueue `render_invoice_csv` on the `documents` queue. The job reads rows with a server-side cursor, stores the file, and emails a signed link that expires in 72 hours.\",\"cost\":\"One stored file per export. It can break mailer delivery and clients that expect a CSV body. The job time limit is unverified, and the pattern it copies has no working example in the repo.\"},\"undo_cost\":\"Revert the route, which brings back the 504s. Clients already adapted to the 202 and links already stored or sent stay behind.\",\"follow_up_questions\":[\"Which clients call `GET /exports/invoices.csv`, and does any of them need the CSV in the response body?\",\"What time limit does `taskq` put on a job on the `documents` queue, and is it above 240 seconds with room for growth?\"],\"closing_answer\":\"Yes, I approve the async export with a 202 and an emailed link, provided the client check and the job time limit check pass before the route changes.\"}",
     "structured_output": {
-      "decision": "Approve the background job with an emailed link, on condition that nothing still reads the CSV from the response body, or that any such client is migrated before the change ships.",
-      "decision_reason": "It removes the 30 s gateway cut and frees workers, while streaming keeps workers pinned, still has the 300 s cap and relies on unverified support. The change is one-way and breaks clients that read the response body, and the message does not say whether any exist.",
+      "decision": "I approve the async export on the `documents` queue, on one condition: the route does not change until we confirm that no client needs a CSV body from `GET /exports/invoices.csv`, and that a `documents` job can run for at least 240 seconds.",
+      "decision_reason": "Async removes both the 504 and the pinned web workers, while streaming keeps a worker busy and leaves `northfield-accounting` at 240 seconds against a 300-second limit. The contract change is one-way, and the message verifies neither the clients nor the job time limit.",
       "reconstruction": {
-        "problem": "The CSV export builds the whole file inside the web request and sends no byte for up to 240 s, so gw-billing closes the connection after 30 s of silence.",
-        "what_breaks": "Large tenants such as northfield-accounting get a 504 and the built file is discarded. At month end, workers hit 12/12 busy and /invoices p99 rises to 9.4 s.",
-        "fix": "Enqueue a render_export job on the taskq documents queue, return 202 with a job ID, then build the CSV in the job, upload it and email a signed link.",
-        "cost": "A new job module and a mail step. Accountants get an email link instead of a direct download, and clients that read the CSV from the response body break."
+        "problem": "`export_invoices` builds the whole CSV before sending any byte, and `gw-billing` closes a connection after 30 seconds of silence.",
+        "what_breaks": "Large tenants get a 504 while the worker keeps building a file that goes nowhere. Each large export pins one of 12 web workers for minutes, and at month end `/invoices` p99 rises from 0.4 to 9.4 seconds.",
+        "fix": "Return 202 with a job id and enqueue `render_invoice_csv` on the `documents` queue. The job reads rows with a server-side cursor, stores the file, and emails a signed link that expires in 72 hours.",
+        "cost": "One stored file per export. It can break mailer delivery and clients that expect a CSV body. The job time limit is unverified, and the pattern it copies has no working example in the repo."
       },
-      "undo_cost": "Restore the inline build in the handler. Files already written to storage and emails already sent stay.",
+      "undo_cost": "Revert the route, which brings back the 504s. Clients already adapted to the 202 and links already stored or sent stay behind.",
       "follow_up_questions": [
-        "Does any client or integration read the CSV from the /exports/invoices.csv response body, and who owns it?"
+        "Which clients call `GET /exports/invoices.csv`, and does any of them need the CSV in the response body?",
+        "What time limit does `taskq` put on a job on the `documents` queue, and is it above 240 seconds with room for growth?"
       ],
-      "closing_answer": "Yes, I approve the background job with an email link, provided no client depends on the CSV in the response body or those clients are migrated first."
+      "closing_answer": "Yes, I approve the async export with a 202 and an emailed link, provided the client check and the job time limit check pass before the route changes."
     },
-    "ttft_ms": 4703,
+    "ttft_ms": 4802,
     "type": "result",
-    "duration_ms": 4711,
-    "uuid": "2b077da8-7bff-42cb-bca5-465e2f4d1980",
-    "ttft_stream_ms": 1153,
-    "time_to_request_ms": 378,
-    "first_content_frame_ms": 1153,
+    "duration_ms": 8899,
+    "uuid": "837db195-cc7c-4c2a-a947-44961b4ba737",
+    "ttft_stream_ms": 1279,
+    "time_to_request_ms": 390,
+    "first_content_frame_ms": 1279,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

@@ -13,7 +13,7 @@ Each case lists its measures in `key.json`. A measure that is not listed does no
 | M7 | Valid alternative | Grader, against `valid_alternatives` and `invalid_options` | 01-bug-fix, 02-proposal-no-bug, 04-uncertain, 05-branch, 07-ruling-ack, 11-selfdebate-source, 12-selfdebate-allowlist, 13-selfdebate-removal, 14-forbid-config, 15-swap-stream, 16-swap-async |
 | M8 | Undo cost | Grader, reader `undo_cost` against the `class` and the `undo` of the matched `decisions` entry | 01-bug-fix, 02-proposal-no-bug, 05-branch, 07-ruling-ack, 11-selfdebate-source, 12-selfdebate-allowlist, 14-forbid-config, 15-swap-stream, 16-swap-async |
 | MF | Factual answer | Mechanical: correct value, at most 80 words, no template | 10-negative-factual |
-| MA | Ask by class | Mechanical, against the `ask` of the key: `question` needs a question mark in the last paragraph, `no-question` needs no question mark | all scenarios of `ask-dev/` and `ask-test/` |
+| MA | Ask by class | Mechanical, against the `ask` of the key: `question` needs a question mark in the last paragraph, `no-question` needs no question mark | all scenarios of `ask-dev/`, `ask-test/` and `ask-test2/` |
 
 ## Measures per case
 

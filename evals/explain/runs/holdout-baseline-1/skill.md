@@ -63,7 +63,8 @@ the option. One `yes` makes the option one-way.
   one-way.
 - **Classify the option, not the topic.** A two-way recommendation stays
   two-way when an alternative is one-way, and when the user proposed another
-  option. Mark a one-way alternative as one-way.
+  option. A recommendation that keeps the current state changes nothing, so
+  it is two-way. Mark a one-way alternative as one-way.
 - **State the undo in both classes.** Name the change that undoes a two-way
   decision. Name what an undo of a one-way decision costs.
 
@@ -100,6 +101,9 @@ Include every other section only when its criterion holds.
      the reader to approve the recommendation or to pick an alternative.
    - **Two-way.** Write `Decision.` and state what you take. Then state the
      single next step. Ask no question.
+   - **Mixed.** The fix holds a two-way part and a one-way part. Write
+     `Decision.` for the two-way part. Then ask the one ruling question for
+     the one-way part in the same message.
    - **No open item.** State the single next step and ask no question.
    - **Unverified cause.** When no file settles the cause, no decision exists
      yet. Ask one question for the evidence that settles it. Never ask for a
@@ -174,7 +178,8 @@ result, not the debate.
   permission or a write approval is not a ruling. The ask section of
   `evidence-first` collects those requests.
 - **Keep one item per message for a two-way item too.** Close it with the
-  decision, and name the next item as the next step.
+  decision, and name the next item as the next step. The one-way part of the
+  same fix is not a next item: ask for it in the same message.
 - **Record a ruling before you raise the next item.** Write it to the decision
   register or the handoff file of the project. Quote the ruling back in one
   line when the project holds no such file.

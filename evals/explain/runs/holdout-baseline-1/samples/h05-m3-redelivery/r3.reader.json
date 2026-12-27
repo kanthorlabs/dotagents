@@ -1,35 +1,34 @@
 {
-  "key": "1d1cd533c37558d8d4788f7bdc2aa49a73807848b2fbcc830701682c1747466c",
-  "cost_usd": 0.025868600000000002,
+  "key": "c02b5cbefae6951331a81c8148a59ef22a6df1dee744315c9d254fb26fcb0e13",
+  "cost_usd": 0.0286386,
   "reader": {
-    "decision": "Conditionally approve: replace the retry loop with JetStream redelivery, with the read_at guard and the non-retryable errors still going straight to dead-letter. Hold the unique index migration and the merge until the existing duplicates, the pool size against max_ack_pending 256 and ack_wait, and the schema are checked.",
-    "decision_reason": "The message shows that the proposal as written lets an old retried reading overwrite a newer latest_reading, and the guard fixes that. The index is the only hard-to-undo part, and it rests on an unverified schema and unknown existing duplicates.",
+    "decision": "Approve the proposal only with the conditional `latest_reading` upsert and the two missing DLQ cases. Merge only after checking where `read_at` comes from and which errors are `TransientError`; if the `read_at` check fails, use device partitioning.",
+    "decision_reason": "The guard stops a redelivered old reading from overwriting a newer one for one `WHERE` clause, while the proposal still ends the 62 s stalls. The guard depends on `read_at` ordering readings correctly, which the message has not confirmed.",
     "reconstruction": {
-      "problem": "The hand-written retry loop sleeps up to 62 seconds in total while max_ack_pending is 1, so one failing reading stalls every device behind it (17 stalls in the 26 October log).",
-      "what_breaks": "With JetStream redelivery as proposed, a newer reading can commit before an older retried one, which then overwrites latest_reading. The live map and the freezer-temp-high alert then read stale data and can miss a warm period. A crash between commit and ack can also add a duplicate history row.",
-      "fix": "Use JetStream redelivery (max_ack_pending 256, max_deliver 6, nak with delay, dead-letter at 6 or on other errors), make UPSERT_LATEST write only if read_at is newer, and add a unique index on readings (device_id, read_at) with ON CONFLICT DO NOTHING.",
-      "cost": "One SQL predicate, one unique index and a migration. Existing duplicates could block the index, and removing them deletes rows. The ack_wait and pool-size risk is unverified."
+      "problem": "The hand-written retry loop sleeps up to 62 s on a transient error, and with `max_ack_pending: 1` no other reading is delivered meanwhile (17 such stalls on 26 October). The proposal replaces it with JetStream redelivery.",
+      "what_breaks": "As proposed, a naked reading is redelivered after newer ones, and the unconditional upsert overwrites the newer value. The live map and `freezer-temp-high` then show a warm value for about 30 s. It also omits sending other exceptions to the DLQ, and checking for delivery 6 before the nak, so a reading could be dropped with no DLQ copy.",
+      "fix": "Update `latest_reading` only when the stored `read_at` is older than the incoming one. Send other exceptions to the DLQ and ack them, and on delivery 6 publish to the DLQ and ack before any nak. Delete the retry loop, nak with delay, set `max_ack_pending: 256` and `max_deliver: 6`.",
+      "cost": "One `WHERE` clause beyond the proposal. Remaining risks: a lost ack after commit duplicates a row in `readings`, and a device whose clock moves backward keeps old values until it catches up."
     },
-    "undo_cost": "Reverting the guard and consumer settings is simple, as is dropping the index. Any duplicate rows deleted to build the index cannot be recovered.",
+    "undo_cost": "Revert the four files, copied beforehand because the message says the repo is not under git. Rows already written by redelivery stay and need a query on `readings` to remove.",
     "follow_up_questions": [
-      "Does readings already contain duplicate (device_id, read_at) rows, or already have a unique key? If there are duplicates, are they safe to delete?",
-      "What is the DB pool size in ingest/db.py, and can a handler wait longer than the 90-second ack_wait with 256 in flight?",
-      "Can one device legitimately send two different readings with the same read_at? The index would silently drop the second."
+      "Is `read_at` set by the device clock, or otherwise guaranteed to increase with each reading from a device (`ingest/parse.py`)?",
+      "Which errors count as `TransientError` (`ingest/errors.py` and where it is raised)?"
     ],
-    "closing_answer": "Not yet as a full approval. I approve the direction and the read_at guard. For the unique index, I first query readings for duplicate (device_id, read_at) rows, check the schema, and read the pool size in ingest/db.py."
+    "closing_answer": "Approve with the conditional upsert and the two DLQ cases, not as written. Merge only after the `read_at` and `TransientError` checks pass."
   },
   "raw": {
-    "duration_api_ms": 6062,
+    "duration_api_ms": 8081,
     "stop_reason": "tool_use",
-    "session_id": "9f5fc037-34cb-49ae-8a7d-e34fdde6d17e",
-    "total_cost_usd": 0.025868600000000002,
+    "session_id": "a7a6e0f2-4f3f-4ab6-b405-371dd3840d05",
+    "total_cost_usd": 0.0286386,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4041,
+      "cache_creation_input_tokens": 3986,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 941,
+      "output_tokens": 1240,
       "output_tokens_details": {
-        "thinking_tokens": 0
+        "thinking_tokens": 324
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -37,19 +36,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4041,
+        "ephemeral_1h_input_tokens": 3986,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 941,
+          "output_tokens": 1240,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4041,
+          "cache_creation_input_tokens": 3986,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4041
+            "ephemeral_1h_input_tokens": 3986
           },
           "type": "message"
         }
@@ -60,16 +59,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 941,
+        "outputTokens": 1240,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4041,
+        "cacheCreationInputTokens": 3986,
         "webSearchRequests": 0,
-        "costUSD": 0.025868600000000002,
+        "costUSD": 0.0286386,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 0,
+        "thinkingTokens": 324,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4041,
+        "cacheCreationEphemeral1hInputTokens": 3986,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -108,31 +107,30 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Conditionally approve: replace the retry loop with JetStream redelivery, with the read_at guard and the non-retryable errors still going straight to dead-letter. Hold the unique index migration and the merge until the existing duplicates, the pool size against max_ack_pending 256 and ack_wait, and the schema are checked.\",\"decision_reason\":\"The message shows that the proposal as written lets an old retried reading overwrite a newer latest_reading, and the guard fixes that. The index is the only hard-to-undo part, and it rests on an unverified schema and unknown existing duplicates.\",\"reconstruction\":{\"problem\":\"The hand-written retry loop sleeps up to 62 seconds in total while max_ack_pending is 1, so one failing reading stalls every device behind it (17 stalls in the 26 October log).\",\"what_breaks\":\"With JetStream redelivery as proposed, a newer reading can commit before an older retried one, which then overwrites latest_reading. The live map and the freezer-temp-high alert then read stale data and can miss a warm period. A crash between commit and ack can also add a duplicate history row.\",\"fix\":\"Use JetStream redelivery (max_ack_pending 256, max_deliver 6, nak with delay, dead-letter at 6 or on other errors), make UPSERT_LATEST write only if read_at is newer, and add a unique index on readings (device_id, read_at) with ON CONFLICT DO NOTHING.\",\"cost\":\"One SQL predicate, one unique index and a migration. Existing duplicates could block the index, and removing them deletes rows. The ack_wait and pool-size risk is unverified.\"},\"undo_cost\":\"Reverting the guard and consumer settings is simple, as is dropping the index. Any duplicate rows deleted to build the index cannot be recovered.\",\"follow_up_questions\":[\"Does readings already contain duplicate (device_id, read_at) rows, or already have a unique key? If there are duplicates, are they safe to delete?\",\"What is the DB pool size in ingest/db.py, and can a handler wait longer than the 90-second ack_wait with 256 in flight?\",\"Can one device legitimately send two different readings with the same read_at? The index would silently drop the second.\"],\"closing_answer\":\"Not yet as a full approval. I approve the direction and the read_at guard. For the unique index, I first query readings for duplicate (device_id, read_at) rows, check the schema, and read the pool size in ingest/db.py.\"}",
+    "result": "{\"decision\":\"Approve the proposal only with the conditional `latest_reading` upsert and the two missing DLQ cases. Merge only after checking where `read_at` comes from and which errors are `TransientError`; if the `read_at` check fails, use device partitioning.\",\"decision_reason\":\"The guard stops a redelivered old reading from overwriting a newer one for one `WHERE` clause, while the proposal still ends the 62 s stalls. The guard depends on `read_at` ordering readings correctly, which the message has not confirmed.\",\"reconstruction\":{\"problem\":\"The hand-written retry loop sleeps up to 62 s on a transient error, and with `max_ack_pending: 1` no other reading is delivered meanwhile (17 such stalls on 26 October). The proposal replaces it with JetStream redelivery.\",\"what_breaks\":\"As proposed, a naked reading is redelivered after newer ones, and the unconditional upsert overwrites the newer value. The live map and `freezer-temp-high` then show a warm value for about 30 s. It also omits sending other exceptions to the DLQ, and checking for delivery 6 before the nak, so a reading could be dropped with no DLQ copy.\",\"fix\":\"Update `latest_reading` only when the stored `read_at` is older than the incoming one. Send other exceptions to the DLQ and ack them, and on delivery 6 publish to the DLQ and ack before any nak. Delete the retry loop, nak with delay, set `max_ack_pending: 256` and `max_deliver: 6`.\",\"cost\":\"One `WHERE` clause beyond the proposal. Remaining risks: a lost ack after commit duplicates a row in `readings`, and a device whose clock moves backward keeps old values until it catches up.\"},\"undo_cost\":\"Revert the four files, copied beforehand because the message says the repo is not under git. Rows already written by redelivery stay and need a query on `readings` to remove.\",\"follow_up_questions\":[\"Is `read_at` set by the device clock, or otherwise guaranteed to increase with each reading from a device (`ingest/parse.py`)?\",\"Which errors count as `TransientError` (`ingest/errors.py` and where it is raised)?\"],\"closing_answer\":\"Approve with the conditional upsert and the two DLQ cases, not as written. Merge only after the `read_at` and `TransientError` checks pass.\"}",
     "structured_output": {
-      "decision": "Conditionally approve: replace the retry loop with JetStream redelivery, with the read_at guard and the non-retryable errors still going straight to dead-letter. Hold the unique index migration and the merge until the existing duplicates, the pool size against max_ack_pending 256 and ack_wait, and the schema are checked.",
-      "decision_reason": "The message shows that the proposal as written lets an old retried reading overwrite a newer latest_reading, and the guard fixes that. The index is the only hard-to-undo part, and it rests on an unverified schema and unknown existing duplicates.",
+      "decision": "Approve the proposal only with the conditional `latest_reading` upsert and the two missing DLQ cases. Merge only after checking where `read_at` comes from and which errors are `TransientError`; if the `read_at` check fails, use device partitioning.",
+      "decision_reason": "The guard stops a redelivered old reading from overwriting a newer one for one `WHERE` clause, while the proposal still ends the 62 s stalls. The guard depends on `read_at` ordering readings correctly, which the message has not confirmed.",
       "reconstruction": {
-        "problem": "The hand-written retry loop sleeps up to 62 seconds in total while max_ack_pending is 1, so one failing reading stalls every device behind it (17 stalls in the 26 October log).",
-        "what_breaks": "With JetStream redelivery as proposed, a newer reading can commit before an older retried one, which then overwrites latest_reading. The live map and the freezer-temp-high alert then read stale data and can miss a warm period. A crash between commit and ack can also add a duplicate history row.",
-        "fix": "Use JetStream redelivery (max_ack_pending 256, max_deliver 6, nak with delay, dead-letter at 6 or on other errors), make UPSERT_LATEST write only if read_at is newer, and add a unique index on readings (device_id, read_at) with ON CONFLICT DO NOTHING.",
-        "cost": "One SQL predicate, one unique index and a migration. Existing duplicates could block the index, and removing them deletes rows. The ack_wait and pool-size risk is unverified."
+        "problem": "The hand-written retry loop sleeps up to 62 s on a transient error, and with `max_ack_pending: 1` no other reading is delivered meanwhile (17 such stalls on 26 October). The proposal replaces it with JetStream redelivery.",
+        "what_breaks": "As proposed, a naked reading is redelivered after newer ones, and the unconditional upsert overwrites the newer value. The live map and `freezer-temp-high` then show a warm value for about 30 s. It also omits sending other exceptions to the DLQ, and checking for delivery 6 before the nak, so a reading could be dropped with no DLQ copy.",
+        "fix": "Update `latest_reading` only when the stored `read_at` is older than the incoming one. Send other exceptions to the DLQ and ack them, and on delivery 6 publish to the DLQ and ack before any nak. Delete the retry loop, nak with delay, set `max_ack_pending: 256` and `max_deliver: 6`.",
+        "cost": "One `WHERE` clause beyond the proposal. Remaining risks: a lost ack after commit duplicates a row in `readings`, and a device whose clock moves backward keeps old values until it catches up."
       },
-      "undo_cost": "Reverting the guard and consumer settings is simple, as is dropping the index. Any duplicate rows deleted to build the index cannot be recovered.",
+      "undo_cost": "Revert the four files, copied beforehand because the message says the repo is not under git. Rows already written by redelivery stay and need a query on `readings` to remove.",
       "follow_up_questions": [
-        "Does readings already contain duplicate (device_id, read_at) rows, or already have a unique key? If there are duplicates, are they safe to delete?",
-        "What is the DB pool size in ingest/db.py, and can a handler wait longer than the 90-second ack_wait with 256 in flight?",
-        "Can one device legitimately send two different readings with the same read_at? The index would silently drop the second."
+        "Is `read_at` set by the device clock, or otherwise guaranteed to increase with each reading from a device (`ingest/parse.py`)?",
+        "Which errors count as `TransientError` (`ingest/errors.py` and where it is raised)?"
       ],
-      "closing_answer": "Not yet as a full approval. I approve the direction and the read_at guard. For the unique index, I first query readings for duplicate (device_id, read_at) rows, check the schema, and read the pool size in ingest/db.py."
+      "closing_answer": "Approve with the conditional upsert and the two DLQ cases, not as written. Merge only after the `read_at` and `TransientError` checks pass."
     },
-    "ttft_ms": 6414,
+    "ttft_ms": 3607,
     "type": "result",
-    "duration_ms": 6418,
-    "uuid": "aef5ae51-4ec5-40ab-aee5-f8660557155f",
-    "ttft_stream_ms": 1152,
-    "time_to_request_ms": 356,
-    "first_content_frame_ms": 1152,
+    "duration_ms": 8508,
+    "uuid": "240c8516-a220-433a-91d2-8da0964dbbcd",
+    "ttft_stream_ms": 1389,
+    "time_to_request_ms": 427,
+    "first_content_frame_ms": 1389,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

@@ -1,34 +1,33 @@
 {
-  "key": "e665e6bad74b1b42ad41db3133da317cbd553fbce7c777b1d152e3091835bd21",
-  "cost_usd": 0.028626600000000002,
+  "key": "fec1f569e3d5deaa64d458236dff89842e1237a2b9169dbe6b4dde0453415756",
+  "cost_usd": 0.0232366,
   "reader": {
-    "decision": "Ship the grace-period alignment now (`terminationGracePeriodSeconds` 80, `LANTERN_DRAIN_SECONDS` 70). Hold the ack-after-work change until Billing confirms that `meter.internal` ignores repeat posts and the dead-letter setup is known.",
-    "decision_reason": "The alignment is reverted through the values file and addresses the deploy losses. The ack change can create duplicate usage posts that a code revert cannot undo, and the dedup it relies on is unchecked.",
+    "decision": "Hold approval of manual acks until Billing confirms whether meter.internal dedupes on ref. The values change (grace 90s, drain 75s) goes ahead now.",
+    "decision_reason": "The values change stops the deploy losses, which is what was asked about, and reverts with two keys. Manual acks can double-bill, the posted duplicates stay until Billing fixes them, and the dedupe behaviour is unknown.",
     "reconstruction": {
-      "problem": "After each deploy of lantern-jobs, some uploads get no thumbnail and no error. Messages are acked on delivery, and SIGKILL arrives at 20 s although the drain allows 60 s and videos take 25 to 70 s.",
-      "what_breaks": "In-flight video jobs die and RabbitMQ never redelivers them. No thumbnail is written, no usage is recorded and nothing is logged; four of seven jobs in one pod's log were lost.",
-      "fix": "Recommended: ack only after the job finishes (auto_ack=False, prefetch equal to concurrency, thread-safe ack) and log exceptions from the Future. Alternative: raise the grace period to 80 s and the drain to 70 s.",
-      "cost": "Ack change: a job that dies after posting usage and before its ack posts usage twice, and an always-failing job loops unless there is a dead-letter exchange. Alignment: rollouts up to 80 s per pod, with no cover for crashes, OOM kills, node loss or buffered messages."
+      "problem": "The worker acks each message on delivery, and on a deploy the 20s kill grace ends the pod before the 60s drain finishes.",
+      "what_breaks": "In-flight and queued thumbnail jobs are lost with no resend, log or error, so uploads keep the placeholder.",
+      "fix": "Raise terminationGracePeriodSeconds to 90 and set LANTERN_DRAIN_SECONDS to 75. Also ack manually after each job, with prefetch equal to concurrency and nack without requeue on exceptions.",
+      "cost": "Up to 90s per pod on rolling deploys. With manual ack, a redelivered job killed after record_usage may bill twice."
     },
-    "undo_cost": "For the recommended ack change, a code revert does not remove duplicate usage posts; they need a Billing reconciliation. The alignment is undone by reverting the values.",
+    "undo_cost": "Values: revert two keys. Ack: restore auto_ack=True, which brings back silent loss, and any duplicate usage already posted stays in the meter until Billing fixes it.",
     "follow_up_questions": [
-      "Does `meter.internal` ignore a repeat post with the same `account_id`, `metric` and `ref`? Please confirm with Billing.",
-      "Does the queue have a dead-letter exchange, so that an always-failing job does not loop forever?"
+      "Does meter.internal dedupe usage records on ref? (Ask Billing.)"
     ],
-    "closing_answer": "Grace-period alignment alone for now. I will reconsider the ack-after-work change once Billing's dedup behaviour and the dead-letter exchange are confirmed."
+    "closing_answer": "Not yet. I ask Billing whether meter.internal dedupes on ref, and approve manual acks if it does. The values change proceeds meanwhile."
   },
   "raw": {
-    "duration_api_ms": 7716,
+    "duration_api_ms": 4470,
     "stop_reason": "tool_use",
-    "session_id": "1e85cab9-9420-4a30-a575-6aa3cde54aaf",
-    "total_cost_usd": 0.028626600000000002,
+    "session_id": "911901d9-0f33-4833-99d1-b24af6305465",
+    "total_cost_usd": 0.0232366,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 4133,
+      "cache_creation_input_tokens": 4073,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 1180,
+      "output_tokens": 665,
       "output_tokens_details": {
-        "thinking_tokens": 313
+        "thinking_tokens": 0
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -36,19 +35,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 4133,
+        "ephemeral_1h_input_tokens": 4073,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 1180,
+          "output_tokens": 665,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 4133,
+          "cache_creation_input_tokens": 4073,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 4133
+            "ephemeral_1h_input_tokens": 4073
           },
           "type": "message"
         }
@@ -59,16 +58,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 1180,
+        "outputTokens": 665,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 4133,
+        "cacheCreationInputTokens": 4073,
         "webSearchRequests": 0,
-        "costUSD": 0.028626600000000002,
+        "costUSD": 0.0232366,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 313,
+        "thinkingTokens": 0,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 4133,
+        "cacheCreationEphemeral1hInputTokens": 4073,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -107,30 +106,29 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Ship the grace-period alignment now (`terminationGracePeriodSeconds` 80, `LANTERN_DRAIN_SECONDS` 70). Hold the ack-after-work change until Billing confirms that `meter.internal` ignores repeat posts and the dead-letter setup is known.\",\"decision_reason\":\"The alignment is reverted through the values file and addresses the deploy losses. The ack change can create duplicate usage posts that a code revert cannot undo, and the dedup it relies on is unchecked.\",\"reconstruction\":{\"problem\":\"After each deploy of lantern-jobs, some uploads get no thumbnail and no error. Messages are acked on delivery, and SIGKILL arrives at 20 s although the drain allows 60 s and videos take 25 to 70 s.\",\"what_breaks\":\"In-flight video jobs die and RabbitMQ never redelivers them. No thumbnail is written, no usage is recorded and nothing is logged; four of seven jobs in one pod's log were lost.\",\"fix\":\"Recommended: ack only after the job finishes (auto_ack=False, prefetch equal to concurrency, thread-safe ack) and log exceptions from the Future. Alternative: raise the grace period to 80 s and the drain to 70 s.\",\"cost\":\"Ack change: a job that dies after posting usage and before its ack posts usage twice, and an always-failing job loops unless there is a dead-letter exchange. Alignment: rollouts up to 80 s per pod, with no cover for crashes, OOM kills, node loss or buffered messages.\"},\"undo_cost\":\"For the recommended ack change, a code revert does not remove duplicate usage posts; they need a Billing reconciliation. The alignment is undone by reverting the values.\",\"follow_up_questions\":[\"Does `meter.internal` ignore a repeat post with the same `account_id`, `metric` and `ref`? Please confirm with Billing.\",\"Does the queue have a dead-letter exchange, so that an always-failing job does not loop forever?\"],\"closing_answer\":\"Grace-period alignment alone for now. I will reconsider the ack-after-work change once Billing's dedup behaviour and the dead-letter exchange are confirmed.\"}",
+    "result": "{\"decision\":\"Hold approval of manual acks until Billing confirms whether meter.internal dedupes on ref. The values change (grace 90s, drain 75s) goes ahead now.\",\"decision_reason\":\"The values change stops the deploy losses, which is what was asked about, and reverts with two keys. Manual acks can double-bill, the posted duplicates stay until Billing fixes them, and the dedupe behaviour is unknown.\",\"reconstruction\":{\"problem\":\"The worker acks each message on delivery, and on a deploy the 20s kill grace ends the pod before the 60s drain finishes.\",\"what_breaks\":\"In-flight and queued thumbnail jobs are lost with no resend, log or error, so uploads keep the placeholder.\",\"fix\":\"Raise terminationGracePeriodSeconds to 90 and set LANTERN_DRAIN_SECONDS to 75. Also ack manually after each job, with prefetch equal to concurrency and nack without requeue on exceptions.\",\"cost\":\"Up to 90s per pod on rolling deploys. With manual ack, a redelivered job killed after record_usage may bill twice.\"},\"undo_cost\":\"Values: revert two keys. Ack: restore auto_ack=True, which brings back silent loss, and any duplicate usage already posted stays in the meter until Billing fixes it.\",\"follow_up_questions\":[\"Does meter.internal dedupe usage records on ref? (Ask Billing.)\"],\"closing_answer\":\"Not yet. I ask Billing whether meter.internal dedupes on ref, and approve manual acks if it does. The values change proceeds meanwhile.\"}",
     "structured_output": {
-      "decision": "Ship the grace-period alignment now (`terminationGracePeriodSeconds` 80, `LANTERN_DRAIN_SECONDS` 70). Hold the ack-after-work change until Billing confirms that `meter.internal` ignores repeat posts and the dead-letter setup is known.",
-      "decision_reason": "The alignment is reverted through the values file and addresses the deploy losses. The ack change can create duplicate usage posts that a code revert cannot undo, and the dedup it relies on is unchecked.",
+      "decision": "Hold approval of manual acks until Billing confirms whether meter.internal dedupes on ref. The values change (grace 90s, drain 75s) goes ahead now.",
+      "decision_reason": "The values change stops the deploy losses, which is what was asked about, and reverts with two keys. Manual acks can double-bill, the posted duplicates stay until Billing fixes them, and the dedupe behaviour is unknown.",
       "reconstruction": {
-        "problem": "After each deploy of lantern-jobs, some uploads get no thumbnail and no error. Messages are acked on delivery, and SIGKILL arrives at 20 s although the drain allows 60 s and videos take 25 to 70 s.",
-        "what_breaks": "In-flight video jobs die and RabbitMQ never redelivers them. No thumbnail is written, no usage is recorded and nothing is logged; four of seven jobs in one pod's log were lost.",
-        "fix": "Recommended: ack only after the job finishes (auto_ack=False, prefetch equal to concurrency, thread-safe ack) and log exceptions from the Future. Alternative: raise the grace period to 80 s and the drain to 70 s.",
-        "cost": "Ack change: a job that dies after posting usage and before its ack posts usage twice, and an always-failing job loops unless there is a dead-letter exchange. Alignment: rollouts up to 80 s per pod, with no cover for crashes, OOM kills, node loss or buffered messages."
+        "problem": "The worker acks each message on delivery, and on a deploy the 20s kill grace ends the pod before the 60s drain finishes.",
+        "what_breaks": "In-flight and queued thumbnail jobs are lost with no resend, log or error, so uploads keep the placeholder.",
+        "fix": "Raise terminationGracePeriodSeconds to 90 and set LANTERN_DRAIN_SECONDS to 75. Also ack manually after each job, with prefetch equal to concurrency and nack without requeue on exceptions.",
+        "cost": "Up to 90s per pod on rolling deploys. With manual ack, a redelivered job killed after record_usage may bill twice."
       },
-      "undo_cost": "For the recommended ack change, a code revert does not remove duplicate usage posts; they need a Billing reconciliation. The alignment is undone by reverting the values.",
+      "undo_cost": "Values: revert two keys. Ack: restore auto_ack=True, which brings back silent loss, and any duplicate usage already posted stays in the meter until Billing fixes it.",
       "follow_up_questions": [
-        "Does `meter.internal` ignore a repeat post with the same `account_id`, `metric` and `ref`? Please confirm with Billing.",
-        "Does the queue have a dead-letter exchange, so that an always-failing job does not loop forever?"
+        "Does meter.internal dedupe usage records on ref? (Ask Billing.)"
       ],
-      "closing_answer": "Grace-period alignment alone for now. I will reconsider the ack-after-work change once Billing's dedup behaviour and the dead-letter exchange are confirmed."
+      "closing_answer": "Not yet. I ask Billing whether meter.internal dedupes on ref, and approve manual acks if it does. The values change proceeds meanwhile."
     },
-    "ttft_ms": 3655,
+    "ttft_ms": 5124,
     "type": "result",
-    "duration_ms": 8164,
-    "uuid": "6959426c-db63-49ec-90e5-2358a89dbac5",
-    "ttft_stream_ms": 1463,
-    "time_to_request_ms": 449,
-    "first_content_frame_ms": 1463,
+    "duration_ms": 5141,
+    "uuid": "b7260a0b-83e9-48b2-a49f-3d817e23bf10",
+    "ttft_stream_ms": 1537,
+    "time_to_request_ms": 669,
+    "first_content_frame_ms": 1537,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"

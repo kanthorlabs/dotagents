@@ -1,15 +1,15 @@
 {
-  "duration_api_ms": 69327,
+  "duration_api_ms": 48022,
   "stop_reason": "end_turn",
-  "session_id": "a5515fb9-9c5d-4b98-b8a4-5a8cdc52276b",
-  "total_cost_usd": 0.01038444,
+  "session_id": "1b28323c-8980-4318-a70f-b2216f02659e",
+  "total_cost_usd": 0.00731256,
   "usage": {
-    "input_tokens": 10,
-    "cache_creation_input_tokens": 10618,
-    "cache_read_input_tokens": 63584,
-    "output_tokens": 15248,
+    "input_tokens": 8,
+    "cache_creation_input_tokens": 6427,
+    "cache_read_input_tokens": 47786,
+    "output_tokens": 11097,
     "output_tokens_details": {
-      "thinking_tokens": 12340
+      "thinking_tokens": 8634
     },
     "server_tool_use": {
       "web_search_requests": 0,
@@ -17,19 +17,19 @@
     },
     "service_tier": "standard",
     "cache_creation": {
-      "ephemeral_1h_input_tokens": 10618,
+      "ephemeral_1h_input_tokens": 6427,
       "ephemeral_5m_input_tokens": 0
     },
     "inference_geo": "global",
     "iterations": [
       {
         "input_tokens": 2,
-        "output_tokens": 9641,
-        "cache_read_input_tokens": 17102,
-        "cache_creation_input_tokens": 3140,
+        "output_tokens": 8442,
+        "cache_read_input_tokens": 14576,
+        "cache_creation_input_tokens": 2198,
         "cache_creation": {
           "ephemeral_5m_input_tokens": 0,
-          "ephemeral_1h_input_tokens": 3140
+          "ephemeral_1h_input_tokens": 2198
         },
         "type": "message"
       }
@@ -39,17 +39,17 @@
   },
   "modelUsage": {
     "claude-haiku-5-5": {
-      "inputTokens": 10,
-      "outputTokens": 15248,
-      "cacheReadInputTokens": 63584,
-      "cacheCreationInputTokens": 10618,
+      "inputTokens": 8,
+      "outputTokens": 11097,
+      "cacheReadInputTokens": 47786,
+      "cacheCreationInputTokens": 6427,
       "webSearchRequests": 0,
-      "costUSD": 0.01038444,
+      "costUSD": 0.00731256,
       "contextWindow": 1000000,
       "maxOutputTokens": 128000,
-      "thinkingTokens": 12340,
+      "thinkingTokens": 8634,
       "cacheCreationEphemeral5mInputTokens": 0,
-      "cacheCreationEphemeral1hInputTokens": 10618,
+      "cacheCreationEphemeral1hInputTokens": 6427,
       "canonicalModel": "claude-haiku-5-5",
       "provider": "firstParty",
       "costBasis": "list"
@@ -85,17 +85,17 @@
   },
   "safety_stops": 0,
   "is_error": false,
-  "num_turns": 13,
+  "num_turns": 11,
   "subtype": "success",
   "api_error_status": null,
-  "result": "**Conclusion.** Four uploads lost their thumbnails because `lantern-jobs` acks each job when it arrives, not when it finishes. The pod is killed 20 seconds after SIGTERM, but the drain waits 60 seconds, so in-flight video jobs die and are never redelivered. Aelita recommends acking after the thumbnail is written.\n\n**Timeline without the fix** (pod `lantern-worker-7f9c-2`, `logs/worker-2026-10-27-deploy.log`)\n\n1. **14:02:07 Jobs running.** `u-88217`, `u-88218` and `u-88219` are running. `consume.py` uses `auto_ack=True`, so the broker already dropped each message.\n2. **14:02:10 SIGTERM.** `run()` stops consuming and calls `drain(pool, 60)`. `values-prod.yaml` does not override `LANTERN_DRAIN_SECONDS`, so the drain allows 60 seconds.\n3. **14:02:21 Queue drains.** `u-88213` finishes. Its thread takes `u-88220` from the pool queue. That message was already acked, so it still runs.\n4. **14:02:23 Last start.** `u-88220` finishes. Its thread takes `u-88221`, a video.\n5. **14:02:30 SIGKILL.** Kubelet kills the pod because `terminationGracePeriodSeconds` is 20. The drain was still waiting.\n6. **Silent loss.** `u-88217`, `u-88218`, `u-88219` and `u-88221` never write `thumbs/<id>.webp`, and `record_usage` never runs for them. The broker does not resend them, and nothing logs the loss. The upload page shows the placeholder with no error.\n\n**Second silent path (unverified).** `worker/render.py` is not in the snapshot, so I cannot tell whether `render_thumbnail` raises. If it does, `handle` has no `try`, and the exception stays in a `Future` that nothing reads. That would cause the same symptom with no deploy.\n\n**Timeline with the fix**, diverges at step 1 (grace raised to 90 seconds, drain to 75)\n\n1. **14:02:07 Jobs delivered but unacked.** The three jobs stay with the broker until they finish.\n2. **14:02:10 SIGTERM.** The consumer stops. The drain waits up to 75 seconds for running jobs.\n3. **Jobs finish.** Each video finishes within 70 seconds, then writes its thumbnail, records usage and acks.\n4. **Redelivery if still killed.** If a job is still running at the kill, the broker redelivers it to another replica.\n\n**What changes**\n\n- `worker/consume.py` `run()`: `auto_ack=True` becomes `auto_ack=False`. Add `basic_qos(prefetch_count=settings.CONCURRENCY)`. The worker thread acks through `connection.add_callback_threadsafe`, because pika's `BlockingConnection` is not thread-safe.\n- `worker/handler.py` `handle`: wrap the body in `try` and log the upload id and exception.\n- `deploy/helm/values-prod.yaml`: `terminationGracePeriodSeconds` becomes `90`, and `LANTERN_DRAIN_SECONDS: \"75\"` is added. The value stays above the 70-second video maximum.\n\n**Recommendation and alternatives.** Aelita recommends acking after the thumbnail is written. It removes the cause: the broker keeps a job until the work is done. Its cost is redelivery. Its risk is that a kill between `record_usage` and the ack runs the job again and posts a second usage event. `meter.internal` is not in this repo, so I cannot tell whether it dedupes on `ref`. The class is one-way because it touches billing, and an emitted duplicate event cannot be recalled from here. Undo: revert the code. Duplicates already posted stay posted.\n\n**Alternative: raise the grace period only.** This is the config and logging change above, without the ack change. It is two-way, and undo is a values revert. It fixes deploys, but a crash or a backlog that does not start within 75 seconds still loses jobs. It becomes primary if the Billing team rules that duplicate usage events are unacceptable.\n\n**Dropped:** lower `LANTERN_DRAIN_SECONDS` below 20. Videos run 25 to 70 seconds, so they would still die. **Dropped:** change nothing. Losses repeat on every deploy.\n\n**Decision.** Aelita takes the grace-period raise, the drain value and the `handle` logging now, as two-way changes. Aelita makes those edits after your ruling on the ack change, because you asked for an explanation only.\n\n**Question.** Do you approve acking after the thumbnail is written, or do you want the grace-period-only alternative?",
-  "ttft_ms": 1770,
+  "result": "Uploads lose their thumbnails because `worker/consume.py` acks each job when it arrives, before rendering. A deploy kills the in-flight jobs, and the broker never resends them. Aelita recommends manual acks plus a longer shutdown grace period.\n\n**Timeline without the fix** (from `logs/worker-2026-10-27-deploy.log`, pod `lantern-worker-7f9c-2`)\n\n1. Each job's message is acked on delivery, before rendering (`auto_ack=True`, `worker/consume.py:22`).\n2. 14:02:10 SIGTERM arrives. The worker stops consuming and starts a 60s drain.\n3. 14:02:21 `u-88213` and `u-88220` finish. The other in-flight jobs are still rendering.\n4. 14:02:30 The kubelet sends SIGKILL. The grace period is 20s (`deploy/helm/values-prod.yaml:4`), so the drain never ends.\n5. `u-88217`, `u-88218`, `u-88219` and `u-88221` die mid-render. The broker already dropped their messages, so nothing retries them.\n6. The worker never logs `drain deadline reached`. Nothing records the four lost uploads, so the upload page keeps its placeholder with no error.\n\nA second silent path exists. `pool.submit` at `worker/consume.py:16` keeps a render exception in a Future that nobody reads. `worker/render.py` is not in this directory, so I cannot confirm what `render_thumbnail` raises.\n\n**Timeline with the fix**, diverges at step 1\n\n1. Each message stays unacked until its thumbnail is written.\n2. 14:02:10 SIGTERM arrives. The drain runs 90s.\n3. 14:03:40 The drain ends. Every job finished earlier, since video renders take at most 70s. The kubelet kills nothing because the grace period is 100s.\n4. A failed job logs its exception and is nacked. A job on a pod that dies mid-render is redelivered to another worker.\n\n**What changes**\n\n- `worker/consume.py` old: `auto_ack=True`. New: `auto_ack=False`. Acks go through `connection.add_callback_threadsafe`, because pika channels are not thread-safe.\n- `worker/handler.py` old: no error handling in `handle`. New: `log.exception` on failure, then nack. No dead-letter queue exists in this repo, so a failed job needs one in RabbitMQ.\n- `deploy/helm/values-prod.yaml:4` old: `terminationGracePeriodSeconds: 20`. New: `100`. Add `LANTERN_DRAIN_SECONDS: \"90\"` to `env`.\n\n**Recommendation and alternatives**\n\nAelita recommends manual acks with the 100s grace period. Manual acks remove the cause: a killed job returns to the queue. The grace period lets almost every job finish before the kill. The cost: a job redelivered after a crash that lands after `record_usage` writes a second usage event. It fails if billing rejects duplicates. Manual acks are one-way, because they change stored usage events. The grace period is two-way: revert the two values to undo it.\n\n**Alternative: grace period only.** It changes no ack behaviour and no stored data. It beats the recommendation when billing cannot accept duplicate events yet. Its cost: any crash or OOM still loses jobs. It becomes the primary while billing is unresolved.\n\nDropped: keep the current config. The failure stays.\n\n**Decision.** Aelita takes the grace period: `terminationGracePeriodSeconds` 20 to 100, and `LANTERN_DRAIN_SECONDS` 60 to 90. I have not edited the files, since you asked for a proposal.\n\n**Question.** Do you approve manual acks, knowing a crash mid-job can write a second usage event for that upload?",
+  "ttft_ms": 1502,
   "type": "result",
-  "duration_ms": 70118,
-  "uuid": "26f3b9b3-5581-4c6f-95a9-99c359fa0171",
-  "ttft_stream_ms": 1525,
-  "time_to_request_ms": 716,
-  "first_content_frame_ms": 1526,
+  "duration_ms": 48496,
+  "uuid": "bbf530f1-b0fd-4853-8efa-2c3e6cd2530f",
+  "ttft_stream_ms": 1080,
+  "time_to_request_ms": 404,
+  "first_content_frame_ms": 1080,
   "queued_turn_count": 0,
   "result_index": 0,
   "credential_expires_at": "2027-01-02T21:25:29.993Z"

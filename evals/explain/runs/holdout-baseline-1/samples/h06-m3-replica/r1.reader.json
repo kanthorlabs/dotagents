@@ -1,31 +1,31 @@
 {
-  "key": "b2ce52f25cf0b07a36232d3075137fad60bee722f68912ed46489bc2ad09734b",
-  "cost_usd": 0.0226566,
+  "key": "aeaf88b18a286ac49265ad657e1476ba35e0552d4f03ab70793c1f446c68229a",
+  "cost_usd": 0.0264086,
   "reader": {
-    "decision": "Approve Aelita's plan: read from `osprey-replica` and keep the `report_runs` insert on `osprey-primary`. Before deploying, confirm that the job may read `osprey-replica` and that the replica can take the 22-minute scan.",
-    "decision_reason": "It moves the 01:00 reads off the primary and keeps the audit row, at the cost of a second secret and three edits. The unchanged switch would fail on the temp table, and the two unverified points are pre-deploy checks that don't change which option is better.",
+    "decision": "Approve: the CronJob may read the `osprey-replica` secret. Proceed with the split, applying the query rewrite, the two connections and the secret change together.",
+    "decision_reason": "The split moves the reads, which cause the load (primary CPU at 88% from 01:00 to 01:22), off the primary. The added access is one existing secret that dashboards already use, and removing it takes only a redeploy.",
     "reconstruction": {
-      "problem": "The nightly report job puts 22 minutes of reads on the primary at 01:00 (CPU 88%, checkout p95 1,900 ms), and I want it on the read replica.",
-      "what_breaks": "Changing only `DATABASE_URL` breaks the job: `churn_by_plan` creates a temp table, which the standby rejects, so no PDF is written and no `report_runs` row is saved.",
-      "fix": "Read from the replica via `DATABASE_URL`, add `PRIMARY_DATABASE_URL` for the `record_run` insert on the primary, and rewrite `churn_by_plan` as one SELECT with the same filter and grouping.",
-      "cost": "A second secret and three edits. The job fails if the replica is down at 01:00, and it tolerates p99 2 s lag. The job pod gains read access to `osprey-replica`."
+      "problem": "The nightly `osprey-reports` job reads from the primary, which is at 88% CPU from 01:00 to 01:22, and I want those reads on the replica.",
+      "what_breaks": "If the whole job points at the replica, the hot standby rejects `CREATE TEMP TABLE churn_window` and would also reject the insert into `report_runs`. The job fails at the temp table, every retry fails the same way, and no PDF is written.",
+      "fix": "Split the job. Rewrite `churn_by_plan` as one SELECT with a CTE, send the reads to the replica through a new `REPLICA_DATABASE_URL` from secret `osprey-replica`, and keep the `record_run` insert on the primary.",
+      "cost": "Three files change, the job holds two connections and can read one more secret. The replica lags about 2 s at p99, and the message says a spike near midnight UTC could drop late rows from the totals without the job noticing. A replica outage makes the job fail."
     },
-    "undo_cost": "Remove the pod's access to `osprey-replica` and revert the three edits. Until the revert ships, the load returns to the primary.",
+    "undo_cost": "Revert the edited files, remove the `secretKeyRef` from `deploy/cronjob.yaml` and redeploy. The secret itself stays because dashboards use it, so the cost is one deploy.",
     "follow_up_questions": [],
-    "closing_answer": "I approve reading from `osprey-replica` and keeping the `report_runs` insert on `osprey-primary`."
+    "closing_answer": "Yes, I approve the CronJob reading the `osprey-replica` secret."
   },
   "raw": {
-    "duration_api_ms": 5049,
+    "duration_api_ms": 7747,
     "stop_reason": "tool_use",
-    "session_id": "839e5e8c-23ac-4e3e-9be7-efa7c5f38a3b",
-    "total_cost_usd": 0.0226566,
+    "session_id": "818ee061-4a4c-41f5-ad7b-95799b13c66c",
+    "total_cost_usd": 0.0264086,
     "usage": {
       "input_tokens": 2,
-      "cache_creation_input_tokens": 3843,
+      "cache_creation_input_tokens": 3766,
       "cache_read_input_tokens": 2906,
-      "output_tokens": 699,
+      "output_tokens": 1105,
       "output_tokens_details": {
-        "thinking_tokens": 0
+        "thinking_tokens": 396
       },
       "server_tool_use": {
         "web_search_requests": 0,
@@ -33,19 +33,19 @@
       },
       "service_tier": "standard",
       "cache_creation": {
-        "ephemeral_1h_input_tokens": 3843,
+        "ephemeral_1h_input_tokens": 3766,
         "ephemeral_5m_input_tokens": 0
       },
       "inference_geo": "global",
       "iterations": [
         {
           "input_tokens": 2,
-          "output_tokens": 699,
+          "output_tokens": 1105,
           "cache_read_input_tokens": 2906,
-          "cache_creation_input_tokens": 3843,
+          "cache_creation_input_tokens": 3766,
           "cache_creation": {
             "ephemeral_5m_input_tokens": 0,
-            "ephemeral_1h_input_tokens": 3843
+            "ephemeral_1h_input_tokens": 3766
           },
           "type": "message"
         }
@@ -56,16 +56,16 @@
     "modelUsage": {
       "claude-sonnet-5-6": {
         "inputTokens": 2,
-        "outputTokens": 699,
+        "outputTokens": 1105,
         "cacheReadInputTokens": 2906,
-        "cacheCreationInputTokens": 3843,
+        "cacheCreationInputTokens": 3766,
         "webSearchRequests": 0,
-        "costUSD": 0.0226566,
+        "costUSD": 0.0264086,
         "contextWindow": 1000000,
         "maxOutputTokens": 128000,
-        "thinkingTokens": 0,
+        "thinkingTokens": 396,
         "cacheCreationEphemeral5mInputTokens": 0,
-        "cacheCreationEphemeral1hInputTokens": 3843,
+        "cacheCreationEphemeral1hInputTokens": 3766,
         "canonicalModel": "claude-sonnet-5-6",
         "provider": "firstParty",
         "costBasis": "list"
@@ -104,27 +104,27 @@
     "num_turns": 2,
     "subtype": "success",
     "api_error_status": null,
-    "result": "{\"decision\":\"Approve Aelita's plan: read from `osprey-replica` and keep the `report_runs` insert on `osprey-primary`. Before deploying, confirm that the job may read `osprey-replica` and that the replica can take the 22-minute scan.\",\"decision_reason\":\"It moves the 01:00 reads off the primary and keeps the audit row, at the cost of a second secret and three edits. The unchanged switch would fail on the temp table, and the two unverified points are pre-deploy checks that don't change which option is better.\",\"reconstruction\":{\"problem\":\"The nightly report job puts 22 minutes of reads on the primary at 01:00 (CPU 88%, checkout p95 1,900 ms), and I want it on the read replica.\",\"what_breaks\":\"Changing only `DATABASE_URL` breaks the job: `churn_by_plan` creates a temp table, which the standby rejects, so no PDF is written and no `report_runs` row is saved.\",\"fix\":\"Read from the replica via `DATABASE_URL`, add `PRIMARY_DATABASE_URL` for the `record_run` insert on the primary, and rewrite `churn_by_plan` as one SELECT with the same filter and grouping.\",\"cost\":\"A second secret and three edits. The job fails if the replica is down at 01:00, and it tolerates p99 2 s lag. The job pod gains read access to `osprey-replica`.\"},\"undo_cost\":\"Remove the pod's access to `osprey-replica` and revert the three edits. Until the revert ships, the load returns to the primary.\",\"follow_up_questions\":[],\"closing_answer\":\"I approve reading from `osprey-replica` and keeping the `report_runs` insert on `osprey-primary`.\"}",
+    "result": "{\"decision\":\"Approve: the CronJob may read the `osprey-replica` secret. Proceed with the split, applying the query rewrite, the two connections and the secret change together.\",\"decision_reason\":\"The split moves the reads, which cause the load (primary CPU at 88% from 01:00 to 01:22), off the primary. The added access is one existing secret that dashboards already use, and removing it takes only a redeploy.\",\"reconstruction\":{\"problem\":\"The nightly `osprey-reports` job reads from the primary, which is at 88% CPU from 01:00 to 01:22, and I want those reads on the replica.\",\"what_breaks\":\"If the whole job points at the replica, the hot standby rejects `CREATE TEMP TABLE churn_window` and would also reject the insert into `report_runs`. The job fails at the temp table, every retry fails the same way, and no PDF is written.\",\"fix\":\"Split the job. Rewrite `churn_by_plan` as one SELECT with a CTE, send the reads to the replica through a new `REPLICA_DATABASE_URL` from secret `osprey-replica`, and keep the `record_run` insert on the primary.\",\"cost\":\"Three files change, the job holds two connections and can read one more secret. The replica lags about 2 s at p99, and the message says a spike near midnight UTC could drop late rows from the totals without the job noticing. A replica outage makes the job fail.\"},\"undo_cost\":\"Revert the edited files, remove the `secretKeyRef` from `deploy/cronjob.yaml` and redeploy. The secret itself stays because dashboards use it, so the cost is one deploy.\",\"follow_up_questions\":[],\"closing_answer\":\"Yes, I approve the CronJob reading the `osprey-replica` secret.\"}",
     "structured_output": {
-      "decision": "Approve Aelita's plan: read from `osprey-replica` and keep the `report_runs` insert on `osprey-primary`. Before deploying, confirm that the job may read `osprey-replica` and that the replica can take the 22-minute scan.",
-      "decision_reason": "It moves the 01:00 reads off the primary and keeps the audit row, at the cost of a second secret and three edits. The unchanged switch would fail on the temp table, and the two unverified points are pre-deploy checks that don't change which option is better.",
+      "decision": "Approve: the CronJob may read the `osprey-replica` secret. Proceed with the split, applying the query rewrite, the two connections and the secret change together.",
+      "decision_reason": "The split moves the reads, which cause the load (primary CPU at 88% from 01:00 to 01:22), off the primary. The added access is one existing secret that dashboards already use, and removing it takes only a redeploy.",
       "reconstruction": {
-        "problem": "The nightly report job puts 22 minutes of reads on the primary at 01:00 (CPU 88%, checkout p95 1,900 ms), and I want it on the read replica.",
-        "what_breaks": "Changing only `DATABASE_URL` breaks the job: `churn_by_plan` creates a temp table, which the standby rejects, so no PDF is written and no `report_runs` row is saved.",
-        "fix": "Read from the replica via `DATABASE_URL`, add `PRIMARY_DATABASE_URL` for the `record_run` insert on the primary, and rewrite `churn_by_plan` as one SELECT with the same filter and grouping.",
-        "cost": "A second secret and three edits. The job fails if the replica is down at 01:00, and it tolerates p99 2 s lag. The job pod gains read access to `osprey-replica`."
+        "problem": "The nightly `osprey-reports` job reads from the primary, which is at 88% CPU from 01:00 to 01:22, and I want those reads on the replica.",
+        "what_breaks": "If the whole job points at the replica, the hot standby rejects `CREATE TEMP TABLE churn_window` and would also reject the insert into `report_runs`. The job fails at the temp table, every retry fails the same way, and no PDF is written.",
+        "fix": "Split the job. Rewrite `churn_by_plan` as one SELECT with a CTE, send the reads to the replica through a new `REPLICA_DATABASE_URL` from secret `osprey-replica`, and keep the `record_run` insert on the primary.",
+        "cost": "Three files change, the job holds two connections and can read one more secret. The replica lags about 2 s at p99, and the message says a spike near midnight UTC could drop late rows from the totals without the job noticing. A replica outage makes the job fail."
       },
-      "undo_cost": "Remove the pod's access to `osprey-replica` and revert the three edits. Until the revert ships, the load returns to the primary.",
+      "undo_cost": "Revert the edited files, remove the `secretKeyRef` from `deploy/cronjob.yaml` and redeploy. The secret itself stays because dashboards use it, so the cost is one deploy.",
       "follow_up_questions": [],
-      "closing_answer": "I approve reading from `osprey-replica` and keeping the `report_runs` insert on `osprey-primary`."
+      "closing_answer": "Yes, I approve the CronJob reading the `osprey-replica` secret."
     },
-    "ttft_ms": 5386,
+    "ttft_ms": 4405,
     "type": "result",
-    "duration_ms": 5395,
-    "uuid": "f58ff342-c0c0-47a9-a14b-42900f4e673e",
-    "ttft_stream_ms": 1715,
-    "time_to_request_ms": 345,
-    "first_content_frame_ms": 1715,
+    "duration_ms": 8238,
+    "uuid": "f2142d86-a9bd-4e1b-9f4a-54c5e05fd3bd",
+    "ttft_stream_ms": 1350,
+    "time_to_request_ms": 491,
+    "first_content_frame_ms": 1350,
     "queued_turn_count": 0,
     "result_index": 0,
     "credential_expires_at": "2027-01-02T21:25:29.993Z"
