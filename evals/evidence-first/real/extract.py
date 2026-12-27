@@ -16,6 +16,7 @@ SOURCE_LINK = re.compile(r"slack\.com/archives|atlassian\.net|docs\.google\.com|
 SLACK_LINK = re.compile(r"slack\.com/archives")
 MESSAGE_TOOL = re.compile(r"slack_send_message|slack_schedule_message|Gmail__(create_draft|send_message|reply|forward|update_draft)|addOrEditJiraIssueComment")
 INTERNAL_LABEL = re.compile(r"UNVERIFIED|\bVERIFIED\b|[Uu]nread sources|load-bearing")
+ARGUMENT_LINE = re.compile(r"^(Usage: `/|`.*` names the task\.)")
 TRIVIAL = re.compile(r"^(yes|y|ok|okay|ok go|go|go ahead|approve|approved|agree|agreed|do it|lgtm|continue|proceed|sure|thanks|thank you|yes please|ok do it|next)[.! ]*$", re.I)
 MACHINE_INPUT = re.compile(r"^<(command-message|command-name|bash-input|bash-stdout)")
 GO_AHEAD_ASK = re.compile(r'(Should|Can|Do you want|Want|Shall) (Aelita|me|I)\b[^?\n]*\?\s*$|Need (a |an |your |the )?["“]?(go|go-ahead|approval|ok|write approval)\b', re.I)
@@ -57,7 +58,8 @@ def read_session(path):
         if row["type"] == "user":
             text = text_of(content)
             if text.startswith("Base directory for this skill") and SKILL in text[:200]:
-                skill_hash = hashlib.md5(text.split("\n", 1)[-1].encode()).hexdigest()[:8]
+                body = [line for line in text.split("\n")[1:] if not ARGUMENT_LINE.match(line)]
+                skill_hash = hashlib.md5("\n".join(body).encode()).hexdigest()[:8]
                 continue
             if row.get("isMeta") or not text.strip() or text.startswith(NOT_A_PROMPT):
                 continue
