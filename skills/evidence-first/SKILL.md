@@ -59,9 +59,10 @@ first. Then take them from recent messages in the channel. Match the tone of
 the user in that channel. Name what the reader already knows from the thread.
 Do not repeat it.
 
-**Leave out what the reader must not read.** Leave out private notes,
-confidential facts and the personal plans of a person, such as a leave. Use
-a leave to compute a date. Do not name it.
+**Leave out what the reader must not read.** In the message that other
+people read, leave out private notes, confidential facts and the personal
+plans of a person, such as a leave. Use a leave to compute a date. Do not
+name the leave.
 
 **Brief a subagent with the list.** Give each subagent its sources, the facts
 that the thread already settles, and the claims to test. Ask it to label each
