@@ -166,7 +166,8 @@ def main():
     OUT.mkdir(exist_ok=True)
     rows = []
     items = []
-    for path in sorted(root.glob("*/*.jsonl")):
+    paths = sorted(root.glob("*/*.jsonl"))
+    for path in paths:
         session = read_session(path)
         if not session["turns"] or session["time"] < SINCE or session["turns"][0]["prompt"].startswith(automated):
             continue
@@ -177,9 +178,9 @@ def main():
             row["follow_ups"] = len(found)
             items.extend(found)
         rows.append(row)
-    seen = {row["sid"] for row in rows}
-    kept_rows = [row for row in stored("sessions.json") if row["sid"] not in seen]
-    kept_items = [item for item in stored("items.json") if item["sid"] not in seen]
+    on_disk = {path.stem for path in paths}
+    kept_rows = [row for row in stored("sessions.json") if row["sid"] not in on_disk]
+    kept_items = [item for item in stored("items.json") if item["sid"] not in on_disk]
     rows += kept_rows
     items += kept_items
     (OUT / "sessions.json").write_text(json.dumps(rows, indent=1))
