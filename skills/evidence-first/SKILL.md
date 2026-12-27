@@ -204,3 +204,6 @@ Run this check before you send the result.
 13. Read the required record location. State whether it exists and what
     its current state is (for example, that result cells are empty). When
     it does not exist, name the step to create it.
+14. Remove each ticket, each task and each offer that the question did not
+    ask for and that does not change the answer. Do this in the message and
+    in the report.
