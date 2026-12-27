@@ -54,6 +54,7 @@ python3 harness/compare.py <suite>/runs/<run-name> <suite>/runs/baseline-1 <suit
 
 - Without `skill-path`, the run uses the `skill` of `suite.json`.
 - `EVAL_CASES=<dir>` selects another case directory of the suite, for example `holdout`.
+- `EVAL_MODEL=<model>` and `EVAL_EFFORT=<effort>` replace the `model` and the `effort` of `suite.json` for one run. `run.json` records the values that the run used.
 - Read the suite `README.md` for its measures, its baselines and its acceptance values.
 
 ## Add a suite
