@@ -10,6 +10,14 @@ type Part = { text: string; color: number; bold?: boolean };
 type Segment = Part[];
 type Limit = { utilization: number; reset?: number };
 type Limits = { fiveHour?: Limit; sevenDay?: Limit };
+type CodexWindow = { used_percent?: unknown; window_minutes?: unknown; reset_at?: unknown };
+type CodexLimit = Limit & { minutes?: number };
+type CodexRateEvent = {
+  type?: unknown;
+  metered_limit_name?: unknown;
+  limit_name?: unknown;
+  rate_limits?: { primary?: CodexWindow | null; secondary?: CodexWindow | null } | null;
+};
 
 function paint({ text, color, bold }: Part): string {
   return `${bold ? BOLD : ""}\x1b[38;5;${color}m${text}${RESET}`;
@@ -24,6 +32,28 @@ function readLimit(headers: Record<string, string>, window: "5h" | "7d"): Limit 
   if (!Number.isFinite(utilization)) return undefined;
   const reset = Number(headers[`anthropic-ratelimit-unified-${window}-reset`]);
   return { utilization, reset: Number.isFinite(reset) ? reset : undefined };
+}
+
+function readCodexLimit(window: CodexWindow | null | undefined): CodexLimit | undefined {
+  const used = window?.used_percent;
+  if (typeof used !== "number" || !Number.isFinite(used) || used < 0) return undefined;
+  const duration = window?.window_minutes;
+  const minutes = typeof duration === "number" && Number.isInteger(duration) && duration > 0 ? duration : undefined;
+  const timestamp = window?.reset_at;
+  const reset = typeof timestamp === "number" && timestamp > 0 && Number.isFinite(new Date(timestamp * 1000).getTime())
+    ? timestamp
+    : undefined;
+  if (used === 0 && minutes === undefined && reset === undefined) return undefined;
+  return { utilization: Math.min(used, 100) / 100, minutes, reset };
+}
+
+function readCodexHeader(headers: Record<string, string>, window: "primary" | "secondary"): CodexLimit | undefined {
+  const value = (suffix: string) => Number(headers[`x-codex-${window}-${suffix}`]?.trim() || NaN);
+  return readCodexLimit({
+    used_percent: value("used-percent"),
+    window_minutes: value("window-minutes"),
+    reset_at: value("reset-at")
+  });
 }
 
 function pad(value: number): string {
@@ -52,7 +82,15 @@ function limitSegment(label: string, limit: Limit | undefined, color: number, fo
   return [[{ text: `${label}: ${remaining}%${reset}`, color }]];
 }
 
-function segments(ctx: ExtensionContext, branch: string | null, limits: Limits): Segment[] {
+function codexLimitSegment(window: "primary" | "secondary", limit: CodexLimit | undefined, color: number): Segment[] {
+  const minutes = limit?.minutes;
+  if (minutes === undefined) return limitSegment(window, limit, color, day);
+  if (minutes % 1440 === 0) return limitSegment(`${minutes / 1440}d`, limit, color, day);
+  const label = minutes % 60 === 0 ? `${minutes / 60}h` : `${minutes}m`;
+  return limitSegment(label, limit, color, minutes >= 1440 ? day : clock);
+}
+
+function segments(ctx: ExtensionContext, branch: string | null, limits: Segment[]): Segment[] {
   const project: Segment = [{ text: basename(ctx.cwd), color: COLORS.path, bold: true }];
   if (branch) project.push({ text: ":", color: COLORS.sep }, { text: branch, color: COLORS.git });
   const result = [project];
@@ -63,9 +101,7 @@ function segments(ctx: ExtensionContext, branch: string | null, limits: Limits):
     const size = usage.tokens == null ? "" : ` (${tokens(usage.tokens)})`;
     result.push([{ text: `ctx: ${Math.round(usage.percent)}%${size}`, color: COLORS.ctx }]);
   }
-  result.push(...limitSegment("5h", limits.fiveHour, COLORS.fiveHour, clock));
-  result.push(...limitSegment("7d", limits.sevenDay, COLORS.sevenDay, day));
-  return result;
+  return [...result, ...limits];
 }
 
 function fit(line: Segment[], width: number): string {
@@ -77,17 +113,39 @@ function fit(line: Segment[], width: number): string {
 }
 
 export default function (pi: ExtensionAPI) {
-  const limits: Limits = {};
+  const anthropicLimits: Limits = {};
+  let codexLimits: { primary?: CodexLimit; secondary?: CodexLimit } = {};
   let requestRender: (() => void) | undefined;
 
-  pi.on("after_provider_response", (event) => {
-    const fiveHour = readLimit(event.headers, "5h");
-    const sevenDay = readLimit(event.headers, "7d");
-    if (!fiveHour && !sevenDay) return;
-    if (fiveHour) limits.fiveHour = fiveHour;
-    if (sevenDay) limits.sevenDay = sevenDay;
+  function updateCodexLimits(primary: CodexLimit | undefined, secondary: CodexLimit | undefined) {
+    if (!primary && !secondary) return;
+    codexLimits = { primary, secondary };
     requestRender?.();
+  }
+
+  pi.on("after_provider_response", (event, ctx) => {
+    if (ctx.model?.provider === "openai-codex") {
+      updateCodexLimits(readCodexHeader(event.headers, "primary"), readCodexHeader(event.headers, "secondary"));
+    } else if (ctx.model?.provider === "anthropic") {
+      const fiveHour = readLimit(event.headers, "5h");
+      const sevenDay = readLimit(event.headers, "7d");
+      if (!fiveHour && !sevenDay) return;
+      if (fiveHour) anthropicLimits.fiveHour = fiveHour;
+      if (sevenDay) anthropicLimits.sevenDay = sevenDay;
+      requestRender?.();
+    }
   });
+
+  pi.on("provider_stream_event", (event) => {
+    if (event.provider !== "openai-codex") return;
+    const data = event.data as CodexRateEvent | null;
+    if (data?.type !== "codex.rate_limits") return;
+    const bucket = data.metered_limit_name ?? data.limit_name;
+    if (bucket != null && (typeof bucket !== "string" || bucket.trim().toLowerCase() !== "codex")) return;
+    updateCodexLimits(readCodexLimit(data.rate_limits?.primary), readCodexLimit(data.rate_limits?.secondary));
+  });
+
+  pi.on("model_select", () => requestRender?.());
 
   pi.on("session_start", (_event, ctx) => {
     if (!ctx.hasUI) return;
@@ -101,6 +159,19 @@ export default function (pi: ExtensionAPI) {
         },
         invalidate() {},
         render(width: number): string[] {
+          const provider = ctx.model?.provider;
+          let limits: Segment[] = [];
+          if (provider === "anthropic") {
+            limits = [
+              ...limitSegment("5h", anthropicLimits.fiveHour, COLORS.fiveHour, clock),
+              ...limitSegment("7d", anthropicLimits.sevenDay, COLORS.sevenDay, day)
+            ];
+          } else if (provider === "openai-codex") {
+            limits = [
+              ...codexLimitSegment("primary", codexLimits.primary, COLORS.fiveHour),
+              ...codexLimitSegment("secondary", codexLimits.secondary, COLORS.sevenDay)
+            ];
+          }
           return [fit(segments(ctx, footerData.getGitBranch(), limits), width)];
         }
       };

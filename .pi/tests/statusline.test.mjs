@@ -11,7 +11,10 @@ process.env.TZ = "UTC";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const strip = (text) => text.replace(/\x1b\[[0-9;]*m/g, "");
 
-function harness({ hasUI = true, branch = "main", usage = { tokens: 84_000, contextWindow: 200_000, percent: 42 } } = {}) {
+const claude = { provider: "anthropic", id: "claude-opus-5-5", name: "Claude Opus 5.5" };
+const codex = { provider: "openai-codex", id: "gpt-codex", name: "GPT Codex" };
+
+function harness({ hasUI = true, branch = "main", model = claude, usage = { tokens: 84_000, contextWindow: 200_000, percent: 42 } } = {}) {
   const handlers = new Map();
   const renders = [];
   let footer;
@@ -19,7 +22,7 @@ function harness({ hasUI = true, branch = "main", usage = { tokens: 84_000, cont
   const context = {
     cwd: "/work/dotagents",
     hasUI,
-    model: { id: "claude-opus-5-5", name: "Claude Opus 5.5" },
+    model,
     getContextUsage: () => usage,
     ui: {
       setFooter: (factory) => {
@@ -36,6 +39,11 @@ function harness({ hasUI = true, branch = "main", usage = { tokens: 84_000, cont
     renders,
     get footer() { return footer; },
     get disposed() { return disposed; },
+    selectModel: (model) => {
+      const previousModel = context.model;
+      context.model = model;
+      handlers.get("model_select")?.({ type: "model_select", model, previousModel, source: "set" }, context);
+    },
     emit: (type, event = {}) => handlers.get(type)?.({ type, ...event }, context)
   };
 }
@@ -45,6 +53,15 @@ const anthropicHeaders = {
   "anthropic-ratelimit-unified-5h-reset": "1797408000",
   "anthropic-ratelimit-unified-7d-utilization": "0.39",
   "anthropic-ratelimit-unified-7d-reset": "1797638400"
+};
+
+const codexHeaders = {
+  "x-codex-primary-used-percent": "12.4",
+  "x-codex-primary-window-minutes": "300",
+  "x-codex-primary-reset-at": "1797408000",
+  "x-codex-secondary-used-percent": "39",
+  "x-codex-secondary-window-minutes": "10080",
+  "x-codex-secondary-reset-at": "1797638400"
 };
 
 test("renders project, branch, model, and context usage", () => {
@@ -68,6 +85,72 @@ test("shows remaining Anthropic subscription limits with reset times", () => {
     strip(h.footer.render(200)[0]),
     "dotagents:main | Claude Opus 5.5 | ctx: 42% (84k) | 5h: 88% (08:00 AM) | 7d: 61% (12/19 12:00 AM)"
   );
+});
+
+test("shows remaining Codex subscription limits from HTTP response headers", () => {
+  const h = harness({ model: codex });
+  h.emit("session_start");
+  h.emit("after_provider_response", { status: 200, headers: codexHeaders });
+  assert.equal(h.renders.length, 1);
+  assert.equal(
+    strip(h.footer.render(200)[0]),
+    "dotagents:main | GPT Codex | ctx: 42% (84k) | 5h: 88% (08:00 AM) | 7d: 61% (12/19 12:00 AM)"
+  );
+});
+
+test("shows the reported Codex windows from a stream event and omits a missing reset", () => {
+  const h = harness({ model: codex });
+  h.emit("session_start");
+  h.emit("provider_stream_event", {
+    provider: "openai-codex",
+    data: {
+      type: "codex.rate_limits",
+      metered_limit_name: "codex",
+      rate_limits: {
+        primary: { used_percent: 22, window_minutes: 10080, reset_at: 1797638400 },
+        secondary: { used_percent: 0, window_minutes: 15 }
+      }
+    }
+  });
+  assert.equal(h.renders.length, 1);
+  assert.equal(
+    strip(h.footer.render(200)[0]),
+    "dotagents:main | GPT Codex | ctx: 42% (84k) | 7d: 78% (12/19 12:00 AM) | 15m: 100%"
+  );
+});
+
+test("ignores unusable Codex data and keeps the last valid limits", () => {
+  const h = harness({ model: codex });
+  h.emit("session_start");
+  h.emit("after_provider_response", { status: 200, headers: codexHeaders });
+  h.emit("after_provider_response", { status: 200, headers: {
+    "x-codex-primary-used-percent": " ",
+    "x-codex-primary-window-minutes": "300",
+    "x-codex-secondary-used-percent": "0",
+    "x-codex-secondary-window-minutes": "0"
+  } });
+  const data = { type: "codex.rate_limits", rate_limits: { primary: { used_percent: 100, window_minutes: 300 } } };
+  h.emit("provider_stream_event", { provider: "openai", data });
+  h.emit("provider_stream_event", { provider: "openai-codex", data: { ...data, metered_limit_name: "codex_other" } });
+  h.emit("provider_stream_event", { provider: "openai-codex", data: { type: "codex.rate_limits", rate_limits: null } });
+  h.emit("provider_stream_event", { provider: "openai-codex", data: { type: "response.completed" } });
+  assert.equal(h.renders.length, 1);
+  assert.match(strip(h.footer.render(200)[0]), /5h: 88% .* \| 7d: 61%/);
+});
+
+test("shows only the selected provider's limits after a model switch", () => {
+  const h = harness();
+  h.emit("session_start");
+  h.emit("after_provider_response", { status: 200, headers: anthropicHeaders });
+  h.selectModel(codex);
+  assert.equal(h.renders.length, 2);
+  assert.equal(strip(h.footer.render(200)[0]), "dotagents:main | GPT Codex | ctx: 42% (84k)");
+  h.emit("after_provider_response", { status: 200, headers: { ...codexHeaders, "x-codex-primary-used-percent": "50" } });
+  assert.match(strip(h.footer.render(200)[0]), /5h: 50%/);
+  h.selectModel(claude);
+  assert.match(strip(h.footer.render(200)[0]), /5h: 88%/);
+  h.selectModel({ ...codex, provider: "openai" });
+  assert.equal(strip(h.footer.render(200)[0]), "dotagents:main | GPT Codex | ctx: 42% (84k)");
 });
 
 test("keeps the last limits when a response carries no limit headers", () => {
