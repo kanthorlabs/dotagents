@@ -6,7 +6,7 @@ ROOT         := $(CURDIR)
 CLAUDE_ENV   := $(if $(filter-out $(HOME)/.claude,$(CLAUDE_DIR)),CLAUDE_CONFIG_DIR="$(CLAUDE_DIR)",env -u CLAUDE_CONFIG_DIR)
 
 .PHONY: test
-test: test-pi-extensions test-pi-orchestrator test-opencode2-wrapper test-secret-guard test-install-profile
+test: test-pi-extensions test-pi-orchestrator test-opencode2-wrapper test-secret-guard test-install-profile test-pi-settings
 
 .PHONY: test-install-profile
 test-install-profile:
@@ -16,6 +16,10 @@ test-install-profile:
 		test "$$(jq -r '.statusLine.command' "$$tmp/settings.json")" = "bash $$tmp/statusline-command.sh"; \
 		test -f "$$tmp/.claude.json"; \
 		! $(MAKE) --no-print-directory CLAUDE_DIR="$$tmp" check-claude-profile >/dev/null 2>&1
+
+.PHONY: test-pi-settings
+test-pi-settings:
+	@"$(ROOT)/scripts/install-pi-settings.test.sh"
 
 .PHONY: test-pi-extensions
 test-pi-extensions:
@@ -45,7 +49,7 @@ check-claude-profile:
 	@CLAUDE_DIR="$(CLAUDE_DIR)" "$(ROOT)/scripts/check-claude-profile.sh"
 
 .PHONY: install
-install: check-claude-profile install-skills install-commands install-statusline install-settings install-claude-json install-opencode-json install-plugins install-pi-extensions
+install: check-claude-profile install-skills install-commands install-statusline install-settings install-claude-json install-opencode-json install-plugins install-pi-extensions install-pi-settings
 	@echo "done — restart Claude Code and run /reload in pi"
 
 .PHONY: install-pi-extensions
@@ -57,6 +61,10 @@ install-pi-extensions:
 	@echo "extension  secret-guard -> $(PI_DIR)/extensions/secret-guard.ts"
 	@ln -sf "$(ROOT)/.pi/extensions/statusline.ts" "$(PI_DIR)/extensions/statusline.ts"
 	@echo "extension  statusline -> $(PI_DIR)/extensions/statusline.ts"
+
+.PHONY: install-pi-settings
+install-pi-settings:
+	@ROOT="$(ROOT)" PI_DIR="$(PI_DIR)" "$(ROOT)/scripts/install-pi-settings.sh"
 
 .PHONY: install-skills
 install-skills:

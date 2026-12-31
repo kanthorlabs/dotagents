@@ -156,11 +156,12 @@ Idempotent — safe to run repeatedly. It:
 - symlinks the pi audio, secret guard and statusline extensions into `~/.pi/agent/extensions/`
 - deep-merges `.claude/config/settings.json` into `~/.claude/settings.json` (statusline, sound hooks, default mode, plugin marketplace, notifications, permission skips, cleanup period, ...). Repo values win on conflict, `permissions.allow` entries are unioned, and the previous file is backed up to `settings.json.bak`.
 - deep-merges `.claude/config/claude.json` into `~/.claude.json` (Claude Code's global config — IDE auto-install and other keys that do not live in `settings.json`). Repo values win on conflict, and the previous file is backed up to `.claude.json.bak`.
+- deep-merges `.pi/config/settings.json` into `~/.pi/agent/settings.json` (auto-compaction at 367,000 tokens for the configured 1M-context Claude models). Pi compacts above `contextWindow - reserveTokens`. Repo values win on conflict, and the previous file is backed up to `settings.json.bak`.
 - registers `.claude/plugins` as a marketplace and installs every plugin it declares via the `claude` CLI (skipped if the CLI is missing — Claude Code then auto-installs from the merged settings on next launch)
 
 - deep-merges `.opencode/config/opencode.jsonc` into `~/.config/opencode/opencode.jsonc` (OpenCode's global config — the secret guard plugin). Repo values win on conflict, and the previous file is backed up to `opencode.jsonc.bak`.
 
-Each step is also available standalone: `make install-skills`, `install-commands`, `install-statusline`, `install-settings`, `install-claude-json`, `install-opencode-json`, `install-plugins`, `install-pi-extensions`.
+Each step is also available standalone: `make install-skills`, `install-commands`, `install-statusline`, `install-settings`, `install-claude-json`, `install-opencode-json`, `install-plugins`, `install-pi-extensions`, `install-pi-settings`.
 
 ### Multiple Claude Code profiles
 
